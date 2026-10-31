@@ -75,6 +75,17 @@ class AccountTransactionCreate(BaseModel):
             raise ValueError("funding contributions must be unique")
         if len({source.platform_name.lower() for source in self.funding_cash_sources}) != len(self.funding_cash_sources):
             raise ValueError("funding cash sources must be unique")
+        if self.transaction_type == TransactionType.opening_position:
+            if (
+                self.amount <= 0
+                or (not (self.symbol or "").strip() and not self.instrument_id)
+                or self.quantity is not None
+                or self.fees
+                or self.source_platform_name
+                or self.source_amount is None
+                or (self.source_currency and self.source_currency != self.currency)
+            ):
+                raise ValueError("opening investments need a symbol, positive original deposits, and explicit recorded cash to allocate; units, fees and currency conversion are not supported")
         if (
             self.transaction_type in {TransactionType.investment_buy, TransactionType.investment_sell}
             and self.quantity is not None

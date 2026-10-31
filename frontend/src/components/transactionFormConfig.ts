@@ -4,6 +4,7 @@ export const platformOptions = ["Wealthsimple", "EQ Bank", "CIBC", "Quest Trade"
 
 export const accountTransactionOptions: { label: string; value: AccountTransactionType }[] = [
   { label: "Buy", value: "investment_buy" },
+  { label: "Opening investment", value: "opening_position" },
   { label: "Sell", value: "investment_sell" },
   { label: "Transfer", value: "transfer" },
   { label: "Dividend", value: "dividend_interest" },

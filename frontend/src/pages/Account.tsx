@@ -11,7 +11,7 @@ import { ActivityFilters } from "./Activity";
 import { rrspDeadline } from "./Overview";
 
 const PAGE_SIZE = 20;
-const ACCOUNT_TYPES: TransactionType[] = ["investment_buy", "investment_sell", "transfer", "dividend_interest", "dividend_reinvestment", "quantity_adjustment", "currency_exchange", "withdrawal"];
+const ACCOUNT_TYPES: TransactionType[] = ["investment_buy", "opening_position", "investment_sell", "transfer", "dividend_interest", "dividend_reinvestment", "quantity_adjustment", "currency_exchange", "withdrawal"];
 
 export function Account({ name }: { name: string }) {
   const { year, openModal } = useApp();

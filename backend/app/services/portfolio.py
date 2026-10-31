@@ -285,6 +285,7 @@ def list_holdings(db: Session, account=None, year=None):
             continue
         if txn.transaction_type not in {
             TransactionType.investment_buy,
+            TransactionType.opening_position,
             TransactionType.investment_sell,
             TransactionType.dividend_reinvestment,
             TransactionType.quantity_adjustment,
@@ -292,7 +293,7 @@ def list_holdings(db: Session, account=None, year=None):
             continue
 
         amount = float(txn.amount)
-        if txn.transaction_type == TransactionType.investment_buy:
+        if txn.transaction_type in {TransactionType.investment_buy, TransactionType.opening_position}:
             cash_currency = txn.source_currency or currency
             cash_amount = float(txn.source_amount if txn.source_amount is not None else txn.amount)
             adjust_cash(account_row, platform, cash_currency, -cash_amount)
@@ -328,7 +329,7 @@ def list_holdings(db: Session, account=None, year=None):
             position["precise_category"] = category.precise
 
         # Quantities are rounded to the DB scale (8 dp) so float drift never leaves ghost holdings.
-        if txn.transaction_type in {TransactionType.investment_buy, TransactionType.dividend_reinvestment}:
+        if txn.transaction_type in {TransactionType.investment_buy, TransactionType.opening_position, TransactionType.dividend_reinvestment}:
             position["book_value"] += amount + fees
             if txn.quantity is not None:
                 position["quantity"] = round(position["quantity"] + txn.quantity, 8)

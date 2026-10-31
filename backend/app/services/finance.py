@@ -33,6 +33,7 @@ BACKUP_FORMAT_VERSION = 2
 FUNDING_SOURCE_TYPES = {TransactionType.contribution, TransactionType.dividend_interest, TransactionType.transfer}
 POSITION_TYPES = {
     TransactionType.investment_buy,
+    TransactionType.opening_position,
     TransactionType.investment_sell,
     TransactionType.dividend_reinvestment,
     TransactionType.quantity_adjustment,
@@ -667,10 +668,15 @@ def _validate_contribution_funding(
     db: Session, payload: AccountTransactionCreate, transaction: Transaction | None = None
 ) -> None:
     fundings = _funding_contributions(db, payload, transaction)
-    if payload.transaction_type not in {TransactionType.investment_buy, TransactionType.transfer}:
+    if payload.transaction_type not in {TransactionType.investment_buy, TransactionType.transfer, TransactionType.opening_position}:
         if fundings:
-            raise ValueError("funding sources are only supported for investment buys and transfers")
+            raise ValueError("funding sources are only supported for investment buys, opening investments and transfers")
         return
+
+    if payload.transaction_type == TransactionType.opening_position:
+        allocated = sum((Decimal(str(f.amount if hasattr(f, "amount") else f["amount"])) for f in fundings), Decimal("0"))
+        if _cents(allocated) != _cents(payload.source_amount):
+            raise ValueError("opening investment funding must equal the recorded cash to allocate")
 
     if payload.transaction_type == TransactionType.transfer:
         if not payload.source_platform_name:
@@ -701,6 +707,14 @@ def _validate_contribution_funding(
         contribution_account = db.get(Account, contribution.account_id) if contribution.account_id else None
         if not contribution_account or contribution_account.name.lower() != payload.account_name.lower():
             raise ValueError("selected funding source belongs to a different account")
+        if payload.transaction_type == TransactionType.opening_position:
+            funding_platform = db.get(Platform, contribution.platform_id) if contribution.platform_id else None
+            if not funding_platform or funding_platform.canonical_name.lower() != payload.platform_name.lower():
+                raise ValueError("opening investment funding must belong to the holding platform")
+            if contribution.transaction_date > payload.transaction_date:
+                raise ValueError("opening investments cannot allocate cash dated after the opening date")
+            if contribution.currency != payload.currency:
+                raise ValueError("opening investment funding must use the holding currency")
         if payload.transaction_type == TransactionType.transfer:
             funding_platform = db.get(Platform, contribution.platform_id) if contribution.platform_id else None
             if not funding_platform or funding_platform.canonical_name.lower() != payload.source_platform_name.lower():

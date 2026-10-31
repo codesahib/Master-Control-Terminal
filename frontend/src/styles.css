@@ -1076,6 +1076,7 @@ textarea.inp {
 .t-contribution,
 .t-dividend_interest { background: color-mix(in srgb, var(--c1) 18%, transparent); color: var(--c1); }
 .t-investment_buy,
+.t-opening_position,
 .t-dividend_reinvestment { background: color-mix(in srgb, var(--c2) 18%, transparent); color: var(--c2); }
 .t-investment_sell { background: color-mix(in srgb, var(--c4) 18%, transparent); color: var(--c4); }
 .t-transfer,

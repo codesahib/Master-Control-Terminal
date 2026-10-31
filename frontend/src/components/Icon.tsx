@@ -30,6 +30,7 @@ const PATHS = {
   download: "M12 3v12M7 10l5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4",
   calendar: "M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10h18M8 3v4M16 3v4",
   investment_buy: "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M12 8v8M8 12h8",
+  opening_position: "M4 5h16v15H4zM8 2v6M16 2v6M4 10h16M9 15h6",
   investment_sell: "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M8 12h8",
   contribution: "M12 3v11M7.5 9.5L12 14l4.5-4.5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3",
   withdrawal: "M12 14V3M7.5 7.5L12 3l4.5 4.5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3",

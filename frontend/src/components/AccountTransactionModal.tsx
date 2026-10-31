@@ -21,6 +21,7 @@ interface Props {
 
 const AMOUNT_LABELS: Partial<Record<AccountTransactionType, string>> = {
   investment_buy: "Total cost",
+  opening_position: "Original deposits",
   investment_sell: "Proceeds",
   dividend_interest: "Amount received",
   dividend_reinvestment: "Dividend used",
@@ -53,7 +54,7 @@ export function AccountTransactionModal({
     is_custom_symbol: false,
     amount: String(transaction?.amount ?? ""),
     currency: transaction?.currency || "CAD",
-    source_amount: transaction?.source_amount ? String(transaction.source_amount) : "",
+    source_amount: transaction?.source_amount != null ? String(transaction.source_amount) : "",
     source_currency: transaction?.source_currency || "CAD",
     quantity: transaction?.quantity ? String(transaction.quantity) : "",
     fees: String(transaction?.fees ?? 0),
@@ -77,15 +78,16 @@ export function AccountTransactionModal({
     return [...sources.values()];
   });
 
-  const requiresSymbol = ["investment_buy", "investment_sell", "dividend_reinvestment", "quantity_adjustment"].includes(transactionType);
+  const isOpening = transactionType === "opening_position";
+  const requiresSymbol = ["investment_buy", "opening_position", "investment_sell", "dividend_reinvestment", "quantity_adjustment"].includes(transactionType);
   // Dividends can name the paying symbol; bank interest leaves it empty.
   const showSymbol = requiresSymbol || transactionType === "dividend_interest";
-  const requiresFunding = ["investment_buy", "transfer"].includes(transactionType);
+  const requiresFunding = ["investment_buy", "opening_position", "transfer"].includes(transactionType);
   const isCurrencyExchange = transactionType === "currency_exchange";
   const isWithdrawal = transactionType === "withdrawal";
   const isAdjustment = transactionType === "quantity_adjustment";
   const isTransfer = transactionType === "transfer";
-  const supportsSourceCash = ["investment_buy", "dividend_reinvestment"].includes(transactionType);
+  const supportsSourceCash = ["investment_buy", "opening_position", "dividend_reinvestment"].includes(transactionType);
   const showCategories = !isCurrencyExchange && !isWithdrawal && !isTransfer;
   const set = (patch: Partial<typeof form>) => setForm((current) => ({ ...current, ...patch }));
 
@@ -130,7 +132,7 @@ export function AccountTransactionModal({
     setFundingCashSources((current) => current.map((funding) => (funding.platform_name === platformName ? { ...funding, amount: Number(amount) || 0 } : funding)));
   }
 
-  const cashNeeded = Number((supportsSourceCash && form.source_amount) || form.amount || 0) + Number(form.fees || 0);
+  const cashNeeded = isOpening ? Number(form.source_amount || 0) : Number((supportsSourceCash && form.source_amount) || form.amount || 0) + Number(form.fees || 0);
   const fundingTotal = fundingCashSources.reduce((sum, funding) => sum + funding.amount, 0);
 
   function fillRemaining(contribution: ContributionFunding) {
@@ -154,6 +156,10 @@ export function AccountTransactionModal({
       setError("Paid from is more than the amount needed.");
       return;
     }
+    if (isOpening && Math.abs(fundingTotal - cashNeeded) > 0.005) {
+      setError("Paid from must equal the recorded cash to allocate.");
+      return;
+    }
     if (isTransfer && !form.source_platform_name) {
       setError("Source platform is required for transfers.");
       return;
@@ -174,10 +180,10 @@ export function AccountTransactionModal({
         instrument_name: showSymbol ? form.instrument_name || null : null,
         amount: isAdjustment ? 0 : Number(form.amount),
         currency: form.currency,
-        source_amount: (isCurrencyExchange || supportsSourceCash) && form.source_amount ? Number(form.source_amount) : null,
-        source_currency: (isCurrencyExchange || supportsSourceCash) && form.source_amount ? form.source_currency : null,
-        quantity: requiresSymbol && form.quantity ? Number(form.quantity) : null,
-        fees: isAdjustment || isWithdrawal ? 0 : Number(form.fees || 0),
+        source_amount: isOpening ? Number(form.source_amount || 0) : (isCurrencyExchange || supportsSourceCash) && form.source_amount ? Number(form.source_amount) : null,
+        source_currency: isOpening ? form.currency : (isCurrencyExchange || supportsSourceCash) && form.source_amount ? form.source_currency : null,
+        quantity: requiresSymbol && !isOpening && form.quantity ? Number(form.quantity) : null,
+        fees: isAdjustment || isWithdrawal || isOpening ? 0 : Number(form.fees || 0),
         fee_currency: form.fee_currency || form.currency,
         notes: form.notes || null,
         is_custom_symbol: showSymbol ? form.is_custom_symbol : false,
@@ -219,7 +225,8 @@ export function AccountTransactionModal({
         ) : (
           <>
             {!isAdjustment && <div><dt>Amount</dt><dd className="num">{money(amount, form.currency)}</dd></div>}
-            {!isAdjustment && !isWithdrawal && <div><dt>Fees</dt><dd className="num">{money(fees, form.fee_currency)}</dd></div>}
+            {!isAdjustment && !isWithdrawal && !isOpening && <div><dt>Fees</dt><dd className="num">{money(fees, form.fee_currency)}</dd></div>}
+            {isOpening && <div><dt>Recorded cash allocated</dt><dd className="num">{money(cashNeeded, form.currency)}</dd></div>}
             {requiresSymbol && qty > 0 && amount > 0 && <div><dt>Per unit</dt><dd className="num">{money(amount / qty, form.currency, 4)}</dd></div>}
           </>
         )}
@@ -262,7 +269,12 @@ export function AccountTransactionModal({
       <form id={formId} className="form" onSubmit={submit}>
         <div className="types" role="radiogroup" aria-label="Transaction type">
           {accountTransactionOptions.map((option) => (
-            <button key={option.value} type="button" role="radio" aria-checked={transactionType === option.value} className={`type${transactionType === option.value ? " on" : ""}`} onClick={() => setTransactionType(option.value)}>
+            <button key={option.value} type="button" role="radio" aria-checked={transactionType === option.value} className={`type${transactionType === option.value ? " on" : ""}`} onClick={() => {
+              setTransactionType(option.value);
+              setFundingCashSources([]);
+              if (option.value === "opening_position") set({ quantity: "", fees: "0", source_amount: "0", source_currency: form.currency, is_custom_symbol: true });
+              else if (isOpening) set({ source_amount: "" });
+            }}>
               <Icon name={option.value} />
               {option.label}
             </button>
@@ -320,6 +332,7 @@ export function AccountTransactionModal({
         )}
 
         <Section n={step++} title="How much">
+          {isOpening && <p className="sub">Original deposits are the fixed P/L baseline for an existing investment. Allocate cash already recorded in this account below. This entry does not use contribution room.</p>}
           {isCurrencyExchange ? (
             <>
               <Field label="You give" htmlFor="tx-from-amount"><MoneyInput id="tx-from-amount" required min="0.01" value={form.source_amount} onChange={(source_amount) => set({ source_amount })} currency={form.source_currency} onCurrencyChange={(source_currency) => set({ source_currency })} /></Field>
@@ -327,24 +340,24 @@ export function AccountTransactionModal({
             </>
           ) : (
             <>
-              {requiresSymbol && (
+              {requiresSymbol && !isOpening && (
                 <Field label={isAdjustment ? "Units to add (negative removes)" : "Quantity"} htmlFor="tx-qty" span={isAdjustment ? 6 : 2}>
                   <input id="tx-qty" className="inp num" type="number" inputMode="decimal" step="0.000001" min={isAdjustment ? undefined : "0"} value={form.quantity} onChange={(event) => set({ quantity: event.target.value })} />
                 </Field>
               )}
               {!isAdjustment && (
-                <Field label={AMOUNT_LABELS[transactionType] || "Amount"} htmlFor="tx-amount" span={requiresSymbol ? 2 : isWithdrawal ? 6 : 3} hint={CURRENCIES.includes(form.currency) ? undefined : <span className="warn-text">{form.currency} isn&apos;t supported. Pick CAD or USD, or use a custom symbol.</span>}>
+                <Field label={AMOUNT_LABELS[transactionType] || "Amount"} htmlFor="tx-amount" span={isOpening ? 6 : requiresSymbol ? 2 : isWithdrawal ? 6 : 3} hint={CURRENCIES.includes(form.currency) ? undefined : <span className="warn-text">{form.currency} isn&apos;t supported. Pick CAD or USD, or use a custom symbol.</span>}>
                   <MoneyInput id="tx-amount" required min={transactionType === "investment_buy" ? "0" : "0.000001"} step="0.000001" value={form.amount} onChange={(value) => set({ amount: value })} currency={form.currency} onCurrencyChange={(currency) => set({ currency })} />
                 </Field>
               )}
-              {!isAdjustment && !isWithdrawal && (
+              {!isAdjustment && !isWithdrawal && !isOpening && (
                 <Field label="Fees" htmlFor="tx-fees" span={requiresSymbol ? 2 : 3}>
                   <MoneyInput id="tx-fees" min="0" step="0.000001" value={form.fees} onChange={(value) => set({ fees: value })} currency={form.fee_currency} onCurrencyChange={(fee_currency) => set({ fee_currency })} />
                 </Field>
               )}
               {supportsSourceCash && (
-                <Field label="Cash used (optional)" htmlFor="tx-cash" hint="Only when you paid in another currency." span={6}>
-                  <MoneyInput id="tx-cash" min="0.000001" step="0.000001" value={form.source_amount} onChange={(source_amount) => set({ source_amount })} currency={form.source_currency} onCurrencyChange={(source_currency) => set({ source_currency })} />
+                <Field label={isOpening ? "Recorded cash to allocate" : "Cash used (optional)"} htmlFor="tx-cash" hint={isOpening ? "Use 0 when no existing recorded cash belongs to this investment." : "Only when you paid in another currency."} span={6}>
+                  <MoneyInput id="tx-cash" required={isOpening} min={isOpening ? "0" : "0.000001"} step="0.000001" value={form.source_amount} onChange={(source_amount) => set({ source_amount })} currency={isOpening ? form.currency : form.source_currency} onCurrencyChange={(source_currency) => set(isOpening ? { currency: source_currency, source_currency } : { source_currency })} />
                 </Field>
               )}
             </>
@@ -354,7 +367,7 @@ export function AccountTransactionModal({
         {requiresFunding && (
           <Section n={step++} title="Paid from" optional>
             <div className="f c6">
-              {contributions.filter((contribution) => !isTransfer || contribution.platform_name.toLowerCase() === form.source_platform_name.toLowerCase()).map((contribution) => {
+              {contributions.filter((contribution) => (!isTransfer || contribution.platform_name.toLowerCase() === form.source_platform_name.toLowerCase()) && (!isOpening || contribution.platform_name.toLowerCase() === form.platform_name.toLowerCase())).map((contribution) => {
                 const funding = fundingCashSources.find((item) => item.platform_name === contribution.platform_name);
                 return (
                   <div className={`fund${funding ? " on" : ""}`} key={contribution.platform_name}>

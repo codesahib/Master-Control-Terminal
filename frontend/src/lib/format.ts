@@ -70,6 +70,7 @@ export function timeAgo(value: string | null | undefined) {
 export const TYPE_LABELS: Record<TransactionType, string> = {
   contribution: "Contribution",
   investment_buy: "Buy",
+  opening_position: "Opening investment",
   investment_sell: "Sell",
   transfer: "Transfer",
   dividend_interest: "Dividend / interest",

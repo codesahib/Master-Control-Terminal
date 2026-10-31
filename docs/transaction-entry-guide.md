@@ -271,6 +271,15 @@ Use `Quantity Adjustment`.
 
 ## Manual Value Updates
 
+For an existing investment whose original deposits are not fully represented by your contribution history, use `Opening investment` once:
+
+- Set `Original deposits` to the historical principal used for cumulative P/L. Include employer funding and preserve original principal across transfers.
+- Leave quantity empty. Use a manual/custom symbol for a consolidated portfolio.
+- Set `Recorded cash to allocate` to the existing account cash that belongs to the investment, or `0` when there is none. Select matching amounts under `Paid from`, using the same platform and currency.
+- Use the reconciliation date for the opening entry and explain the historical amounts in its note. Earlier holdings history is not reconstructed.
+- This is not a new contribution or a new investment cash flow. Contribution room and contribution totals are unchanged.
+- Then update the market value below. Do not enter a guessed value; the holding shows `Needs value` until a value is supplied.
+
 Use manual values for holdings that do not have exchange prices:
 
 - GICs

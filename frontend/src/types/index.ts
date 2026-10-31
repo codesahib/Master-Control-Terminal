@@ -1,6 +1,7 @@
 export type TransactionType =
   | "contribution"
   | "investment_buy"
+  | "opening_position"
   | "investment_sell"
   | "transfer"
   | "dividend_interest"

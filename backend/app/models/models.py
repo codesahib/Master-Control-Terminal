@@ -11,6 +11,7 @@ from app.db.session import Base
 class TransactionType(str, enum.Enum):
     contribution = "contribution"
     investment_buy = "investment_buy"
+    opening_position = "opening_position"
     investment_sell = "investment_sell"
     transfer = "transfer"
     dividend_interest = "dividend_interest"
