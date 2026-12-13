@@ -146,6 +146,8 @@ export interface SymbolSearchResult {
   currency?: string;
   asset_type?: string;
   provider: string;
+  broad_category?: string | null;
+  precise_category?: string | null;
 }
 
 export interface PortfolioPLRow extends Holding {

@@ -5,7 +5,7 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.time import market_date, market_day_start, utcnow
-from app.models.models import Instrument, MarketPrice, Transaction
+from app.models.models import Category, Instrument, MarketPrice, Transaction
 
 PROVIDER = "yfinance"
 FX_SYMBOL = "USDCAD"
@@ -101,28 +101,40 @@ def _is_other_listing(db: Session, instrument: Instrument, provider_symbol: str,
     return bool(currency and held and currency not in held)
 
 
+def _instruments_with_categories():
+    # A saved mapping takes priority. Older symbols can use a single category shared by their transaction history.
+    historical_category = (
+        select(func.min(Transaction.category_id))
+        .where(Transaction.instrument_id == Instrument.id, Transaction.category_id.is_not(None))
+        .having(func.count(Transaction.category_id.distinct()) == 1)
+        .correlate(Instrument)
+        .scalar_subquery()
+    )
+    return select(Instrument, Category).outerjoin(
+        Category, Category.id == func.coalesce(Instrument.category_id, historical_category)
+    )
+
+
 def search_symbols(db: Session, query: str, limit: int = 8) -> list[dict[str, Any]]:
     """Saved instruments first, then unsaved Yahoo candidates (id None). Never writes."""
     term = query.strip()
     if not term:
         return []
 
-    rows: list[Instrument] = list(
-        db.scalars(
-            select(Instrument)
-            .where(
-                or_(
-                    Instrument.symbol.ilike(f"%{term}%"),
-                    Instrument.provider_symbol.ilike(f"%{term}%"),
-                    Instrument.name.ilike(f"%{term}%"),
-                ),
-                or_(Instrument.asset_type.is_(None), Instrument.asset_type != FX_ASSET_TYPE),
-            )
-            .order_by(Instrument.symbol)
-            .limit(limit)
+    rows = db.execute(
+        _instruments_with_categories()
+        .where(
+            or_(
+                Instrument.symbol.ilike(f"%{term}%"),
+                Instrument.provider_symbol.ilike(f"%{term}%"),
+                Instrument.name.ilike(f"%{term}%"),
+            ),
+            or_(Instrument.asset_type.is_(None), Instrument.asset_type != FX_ASSET_TYPE),
         )
-    )
-    results = [serialize_instrument(row) for row in rows]
+        .order_by(Instrument.symbol)
+        .limit(limit)
+    ).all()
+    results = [serialize_instrument(instrument, category) for instrument, category in rows]
     if len(results) >= limit:
         return results
 
@@ -131,7 +143,7 @@ def search_symbols(db: Session, query: str, limit: int = 8) -> list[dict[str, An
     except Exception:
         quotes = []
 
-    seen = {normalize_provider_symbol(row.provider_symbol or row.symbol) for row in rows}
+    seen = {normalize_provider_symbol(result["provider_symbol"]) for result in results}
     for quote in quotes:
         provider_symbol = normalize_provider_symbol(quote.get("symbol") or "")
         if not provider_symbol or provider_symbol in seen:
@@ -165,11 +177,12 @@ def save_symbol(db: Session, payload) -> dict[str, Any]:
         currency=payload.currency,
         asset_type=payload.asset_type,
     )
+    instrument_id = instrument.id
     db.commit()
-    return serialize_instrument(instrument)
+    return serialize_instrument(*db.execute(_instruments_with_categories().where(Instrument.id == instrument_id)).one())
 
 
-def serialize_instrument(instrument: Instrument) -> dict[str, Any]:
+def serialize_instrument(instrument: Instrument, category: Category | None = None) -> dict[str, Any]:
     return {
         "id": instrument.id,
         "symbol": instrument.symbol,
@@ -179,6 +192,8 @@ def serialize_instrument(instrument: Instrument) -> dict[str, Any]:
         "currency": instrument.currency,
         "asset_type": instrument.asset_type,
         "provider": instrument.provider or PROVIDER,
+        "broad_category": category.broad if category else None,
+        "precise_category": category.precise if category else None,
     }
 
 

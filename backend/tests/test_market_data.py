@@ -4,8 +4,10 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.db.session import Base
-from app.models.models import Account, Instrument, MarketPrice, Platform, PortfolioSnapshot, Transaction, TransactionType
+from app.models.models import Account, Category, Instrument, MarketPrice, Platform, PortfolioSnapshot, Transaction, TransactionType
 from app.schemas.portfolio import SymbolCreate
+from app.schemas.schemas import AccountTransactionCreate
+from app.services.finance import create_account_transaction, update_account_transaction
 from app.services.market_data import FX_SYMBOL, latest_fx_rate, refresh_market_prices, save_symbol, search_symbols
 from app.services.portfolio import portfolio_pl, record_portfolio_snapshots
 
@@ -78,6 +80,57 @@ def test_symbol_search_hides_fx_instrument(monkeypatch):
         db.commit()
 
         assert [row["symbol"] for row in search_symbols(db, "usdcad")] == ["USDCAD2"]
+
+
+def test_symbol_categories_use_consistent_history_until_a_pair_is_saved():
+    with _session() as db:
+        instrument = Instrument(symbol="XEQT", provider_symbol="XEQT.TO", provider="yfinance")
+        _buy(db, instrument)
+
+        def categories():
+            result = search_symbols(db, "XEQT", limit=1)[0]
+            return result["broad_category"], result["precise_category"]
+
+        assert categories() == (None, None)
+
+        legacy_category = Category(broad="All Equity", precise="All Equity")
+        legacy_transaction = db.query(Transaction).one()
+        db.add(legacy_category)
+        db.flush()
+        legacy_transaction.category_id = legacy_category.id
+        db.commit()
+        assert categories() == ("All Equity", "All Equity")
+
+        payload = AccountTransactionCreate(
+            transaction_type=TransactionType.investment_buy,
+            transaction_date=date(2026, 1, 3),
+            account_name="TFSA",
+            platform_name="Wealthsimple",
+            instrument_id=instrument.id,
+            amount=100,
+        )
+        new_transaction = create_account_transaction(db, payload)
+        assert categories() == ("All Equity", "All Equity")
+
+        other_category = Category(broad="All Equity", precise="Canadian Equity")
+        db.add(other_category)
+        db.flush()
+        new_transaction.category_id = other_category.id
+        db.commit()
+        assert categories() == (None, None)
+
+        categorized = payload.model_copy(update={"broad_category": "All Equity", "precise_category": "Stock"})
+        saved = update_account_transaction(db, new_transaction.id, categorized)
+        assert instrument.category_id == saved.category_id
+        assert categories() == ("All Equity", "Stock")
+        assert legacy_transaction.category_id == legacy_category.id
+
+        uncategorized = create_account_transaction(db, payload)
+        assert uncategorized.category_id is None
+        assert categories() == ("All Equity", "Stock")
+
+        result = save_symbol(db, SymbolCreate(provider_symbol="XEQT.TO"))
+        assert (result["broad_category"], result["precise_category"]) == ("All Equity", "Stock")
 
 
 def test_refresh_batches_resolved_symbols_and_stores_fx(monkeypatch):

@@ -71,6 +71,8 @@ class SymbolCandidateRead(BaseModel):
     currency: Optional[str] = None
     asset_type: Optional[str] = None
     provider: str
+    broad_category: Optional[str] = None
+    precise_category: Optional[str] = None
 
 
 class SymbolCreate(BaseModel):

@@ -420,6 +420,11 @@ def _save_transaction(
     instrument = resolve_instrument(db, payload)
     category = get_or_create_category(db, broad_category, precise_category)
 
+    if instrument and category and broad_category and precise_category and (
+        txn is None or txn.instrument_id != instrument.id or txn.category_id != category.id
+    ):
+        instrument.category_id = category.id
+
     if txn is None:
         txn = Transaction()
 

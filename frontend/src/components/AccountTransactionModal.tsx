@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useId, useState } from "react";
+import { FormEvent, useEffect, useId, useRef, useState } from "react";
 import { api } from "../api/client";
 import { errorMessage, money, today, TYPE_LABELS } from "../lib/format";
 import { AccountTransaction, AccountTransactionType, ContributionFunding, FundingCashSource, SymbolSearchResult } from "../types";
@@ -65,6 +65,8 @@ export function AccountTransactionModal({
   const [error, setError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [symbolQuery, setSymbolQuery] = useState(transaction?.symbol || "");
+  const [isSelectingSymbol, setIsSelectingSymbol] = useState(false);
+  const symbolSelection = useRef(0);
   const [contributions, setContributions] = useState<ContributionFunding[]>([]);
   const [fundingCashSources, setFundingCashSources] = useState<FundingCashSource[]>(() => {
     const sources = new Map<string, FundingCashSource>();
@@ -109,14 +111,30 @@ export function AccountTransactionModal({
   }, [form.account_name, requiresFunding, transaction?.id]);
 
   async function selectSymbol(candidate: SymbolSearchResult) {
+    const selection = ++symbolSelection.current;
     setError("");
+    setIsSelectingSymbol(candidate.id == null);
     try {
       // Search returns unsaved Yahoo candidates (id null); save the chosen one first.
       const symbol = candidate.id == null ? (await api.post<SymbolSearchResult>("/symbols", candidate)).data : candidate;
-      set({ instrument_id: symbol.id ?? undefined, symbol: symbol.symbol, currency: symbol.currency || form.currency, instrument_name: symbol.name || form.instrument_name });
+      if (selection !== symbolSelection.current) return;
+      const broadCategory = symbol.broad_category || "";
+      const preciseCategory = symbol.precise_category || "";
+      setForm((current) => ({
+        ...current,
+        instrument_id: symbol.id ?? undefined,
+        symbol: symbol.symbol,
+        currency: symbol.currency || current.currency,
+        instrument_name: symbol.name || "",
+        broad_category: preciseCategory ? broadCategory : "",
+        precise_category: broadCategory ? preciseCategory : "",
+      }));
       setSymbolQuery(symbol.provider_symbol);
     } catch (exc: any) {
+      if (selection !== symbolSelection.current) return;
       setError(exc?.response?.status === 422 ? "This listing's currency isn't supported. Use a custom symbol." : errorMessage(exc, "Could not save that symbol."));
+    } finally {
+      if (selection === symbolSelection.current) setIsSelectingSymbol(false);
     }
   }
 
@@ -143,6 +161,7 @@ export function AccountTransactionModal({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (showSymbol && isSelectingSymbol) return;
     setError("");
     if (!form.transaction_date || !form.account_name || !form.platform_name || (!isAdjustment && form.amount === "")) {
       setError("Amount, date, account, and platform are required.");
@@ -262,7 +281,7 @@ export function AccountTransactionModal({
           )}
           <span className="grow" />
           <button className="btn btn-s" type="button" onClick={onClose} disabled={isSaving}>Cancel</button>
-          <button className="btn btn-p" type="submit" form={formId} disabled={isSaving}>{isSaving ? "Saving…" : "Save transaction"}</button>
+          <button className="btn btn-p" type="submit" form={formId} disabled={isSaving || (showSymbol && isSelectingSymbol)}>{isSaving ? "Saving…" : "Save transaction"}</button>
         </>
       }
     >
@@ -300,9 +319,18 @@ export function AccountTransactionModal({
               <Field label={requiresSymbol ? "Symbol" : "Symbol (optional)"} htmlFor="tx-symbol" span={6}>
                 <SymbolPicker
                   query={symbolQuery}
-                  onQueryChange={(value) => { setSymbolQuery(value); set({ instrument_id: undefined, symbol: value }); }}
+                  onQueryChange={(value) => {
+                    symbolSelection.current++;
+                    setIsSelectingSymbol(false);
+                    setSymbolQuery(value);
+                    set({ instrument_id: undefined, symbol: value, instrument_name: "", broad_category: "", precise_category: "" });
+                  }}
                   isCustom={form.is_custom_symbol}
-                  onCustomChange={(is_custom_symbol) => set({ is_custom_symbol })}
+                  onCustomChange={(is_custom_symbol) => {
+                    symbolSelection.current++;
+                    setIsSelectingSymbol(false);
+                    set({ is_custom_symbol });
+                  }}
                   selected={Boolean(form.instrument_id)}
                   selectedName={form.instrument_name}
                   onSelect={selectSymbol}
@@ -317,12 +345,14 @@ export function AccountTransactionModal({
                 <Field label="Broad category" htmlFor="tx-broad">
                   <select id="tx-broad" className="inp" value={form.broad_category} onChange={(event) => set({ broad_category: event.target.value, precise_category: preciseOptionsFor(event.target.value)[0] || "" })}>
                     <option value="">None</option>
+                    {form.broad_category && !Object.keys(categoryOptions).includes(form.broad_category) && <option>{form.broad_category}</option>}
                     {Object.keys(categoryOptions).map((category) => <option key={category} value={category}>{category}</option>)}
                   </select>
                 </Field>
                 <Field label="Precise category" htmlFor="tx-precise">
                   <select id="tx-precise" className="inp" value={form.precise_category} onChange={(event) => set({ precise_category: event.target.value })}>
                     <option value="">None</option>
+                    {form.precise_category && !preciseOptionsFor(form.broad_category).includes(form.precise_category) && <option>{form.precise_category}</option>}
                     {preciseOptionsFor(form.broad_category).map((category) => <option key={category} value={category}>{category}</option>)}
                   </select>
                 </Field>
