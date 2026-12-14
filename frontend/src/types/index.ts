@@ -213,11 +213,33 @@ export interface PortfolioTotals {
   fx_missing?: boolean;
 }
 
+export type MoverPeriod = "1W" | "1M" | "3M" | "6M" | "1Y" | "YTD";
+
+export interface PortfolioMover {
+  symbol: string;
+  return_pct: number;
+  end_date: string;
+}
+
+export interface PortfolioMovers {
+  as_of: string;
+  eligible: number;
+  periods: Record<MoverPeriod, { gainers: PortfolioMover[]; losers: PortfolioMover[]; covered: number }>;
+}
+
 export interface PortfolioOverview {
   totals: PortfolioTotals;
   summary: PortfolioSummary;
   distribution: { sector: DistributionPoint[]; account: DistributionPoint[]; platform: DistributionPoint[] };
   health: PortfolioHealth;
+  insights: {
+    recorded_income: number | null;
+    income_fx_missing: boolean;
+    largest_holding: { symbol: string; share_pct: number } | null;
+    top_three_pct: number | null;
+    valued_positions: number;
+    positions: number;
+  };
 }
 
 export interface PriceRefreshResult {

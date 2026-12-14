@@ -831,6 +831,46 @@ textarea.inp {
 }
 
 /* Overview */
+.insight-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 16px 24px;
+  margin: 0;
+}
+.insight-grid dd {
+  margin: 0;
+}
+
+.mover-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+.mover-heading {
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.mover-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mover-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 36px;
+  border-top: 1px solid var(--border);
+}
+.mover-coverage {
+  margin-top: 10px;
+}
+.mover-periods button {
+  padding-inline: 10px;
+}
+
 .hero-h {
   display: flex;
   flex-wrap: wrap;

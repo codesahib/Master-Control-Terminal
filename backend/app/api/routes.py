@@ -251,9 +251,10 @@ def list_account_transactions_endpoint(
 def list_holdings_endpoint(
     account: str | None = Query(default=None),
     year: int | None = Query(default=None),
+    platform: str | None = Query(default=None),
     db: Session = Depends(get_db),
 ):
-    return grouped_holdings(db, account=account, year=year)
+    return grouped_holdings(db, account=account, year=year, platform=platform)
 
 
 @router.get("/limits/{year}", response_model=list[ContributionRoomRead])

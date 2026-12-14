@@ -2,9 +2,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
-from app.schemas.portfolio import PortfolioHealthRead, PortfolioHistoryPoint, PortfolioOverviewRead, SymbolCandidateRead, SymbolCreate
-from app.services.market_data import save_symbol
+from app.schemas.portfolio import PortfolioHealthRead, PortfolioHistoryPoint, PortfolioMoversRead, PortfolioOverviewRead, SymbolCandidateRead, SymbolCreate
+from app.services.market_data import PriceHistoryUnavailable, save_symbol
 from app.services.portfolio import portfolio_health, portfolio_history, portfolio_overview
+from app.services.portfolio_movers import portfolio_movers
 
 router = APIRouter()
 
@@ -31,6 +32,17 @@ def portfolio_history_endpoint(
     db: Session = Depends(get_db),
 ):
     return portfolio_history(db, days=days, currency=currency)
+
+
+@router.get("/portfolio/movers", response_model=PortfolioMoversRead)
+def portfolio_movers_endpoint(
+    year: int | None = Query(default=None, ge=2),
+    db: Session = Depends(get_db),
+):
+    try:
+        return portfolio_movers(db, year=year)
+    except PriceHistoryUnavailable as exc:
+        raise HTTPException(status_code=503, detail="Market price history is temporarily unavailable.") from exc
 
 
 @router.post("/symbols", response_model=SymbolCandidateRead)

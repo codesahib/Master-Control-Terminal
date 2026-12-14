@@ -35,6 +35,7 @@ def portfolio_summary(db: Session, year=None):
 
 def portfolio_overview(db: Session, year=None, category_level: str = "precise", currency: str = "CAD"):
     usd_cad_rate = latest_fx_rate(db)
+    reporting = _effective_currency(currency, usd_cad_rate)
     rows = _portfolio_pl_rows(db, year=year, currency=currency)
     summary = _summary(rows, _account_names(db))
     converted = [row for row in rows if row["book_value_reporting"] is not None]
@@ -43,7 +44,7 @@ def portfolio_overview(db: Session, year=None, category_level: str = "precise", 
     unrealized_pl = sum(row["unrealized_pl_reporting"] or 0 for row in priced)
     return {
         "totals": {
-            "currency": _effective_currency(currency, usd_cad_rate),
+            "currency": reporting,
             # No stored USD/CAD rate: USD was requested (values fall back to CAD) or USD rows could not be converted.
             "fx_missing": usd_cad_rate is None and (currency != "CAD" or any(row["fx_missing"] for row in rows)),
             "book_value": round(sum(row["book_value_reporting"] for row in converted), 2),
@@ -57,6 +58,54 @@ def portfolio_overview(db: Session, year=None, category_level: str = "precise", 
             group_by: _allocation(rows, _label(group_by, category_level)) for group_by in ("sector", "account", "platform")
         },
         "health": _health(db, rows),
+        "insights": {
+            **_holding_insights(rows),
+            **_income_insights(db, year, reporting, usd_cad_rate),
+        },
+    }
+
+
+def _holding_insights(rows: list[dict]):
+    holdings = [row for row in rows if row["record_type"] != "cash"]
+    valued = [row for row in holdings if row["market_value_reporting"] is not None]
+    values_by_symbol = {}
+    for row in valued:
+        symbol = row["symbol"]
+        values_by_symbol[symbol] = values_by_symbol.get(symbol, 0.0) + row["market_value_reporting"]
+    ranked = sorted(
+        ((symbol, value) for symbol, value in values_by_symbol.items() if value > 0),
+        key=lambda item: (-item[1], item[0]),
+    )
+    total = sum(value for _, value in ranked)
+    largest = None
+    top_three_pct = None
+    if ranked:
+        symbol, value = ranked[0]
+        largest = {"symbol": symbol, "share_pct": round(value / total * 100, 2)}
+        top_three_pct = round(sum(value for _, value in ranked[:3]) / total * 100, 2)
+    return {
+        "largest_holding": largest,
+        "top_three_pct": top_three_pct,
+        "valued_positions": len(valued),
+        "positions": len(holdings),
+    }
+
+
+def _income_insights(db: Session, year: int | None, reporting: str, usd_cad_rate: float | None):
+    today = market_date()
+    end = date(year, 12, 31) if year is not None and year < today.year else today
+    query = (
+        select(Transaction.currency, func.sum(Transaction.amount))
+        .where(Transaction.transaction_type == TransactionType.dividend_interest, Transaction.transaction_date <= end)
+        .group_by(Transaction.currency)
+    )
+    if year is not None:
+        query = query.where(Transaction.transaction_date >= date(year, 1, 1))
+    amounts = [_convert(amount, currency or "CAD", reporting, usd_cad_rate) for currency, amount in db.execute(query)]
+    converted = [amount for amount in amounts if amount is not None]
+    return {
+        "recorded_income": round(sum(converted), 2) if converted or not amounts else None,
+        "income_fx_missing": None in amounts,
     }
 
 
@@ -404,8 +453,16 @@ def list_holdings(db: Session, account=None, year=None):
     )
 
 
-def grouped_holdings(db: Session, account=None, year=None):
-    return _group_holding_rows(list_holdings(db, account=account, year=year))
+def _filter_by_platform(rows: list[dict], platform: str | None) -> list[dict]:
+    if not platform:
+        return rows
+    platform_name = platform.lower()
+    return [row for row in rows if (row.get("platform_name") or "").lower() == platform_name]
+
+
+def grouped_holdings(db: Session, account=None, year=None, platform=None):
+    rows = list_holdings(db, account=account, year=year)
+    return _group_holding_rows(_filter_by_platform(rows, platform))
 
 
 def _group_holding_rows(rows: list[dict]):
@@ -450,9 +507,7 @@ def _average_price(row: dict):
 
 
 def portfolio_pl(db: Session, account=None, year=None, platform=None, status=None):
-    rows = _portfolio_pl_rows(db, account=account, year=year)
-    if platform:
-        rows = [row for row in rows if (row.get("platform_name") or "").lower() == platform.lower()]
+    rows = _filter_by_platform(_portfolio_pl_rows(db, account=account, year=year), platform)
     if status:
         rows = [row for row in rows if row.get("price_status", "").lower() == status.lower()]
     return _group_pl_rows(rows)

@@ -1,4 +1,6 @@
-from datetime import datetime
+from datetime import date, datetime, timedelta
+from functools import lru_cache
+from math import isfinite
 from typing import Any
 
 from sqlalchemy import delete, func, or_, select
@@ -14,6 +16,10 @@ FX_ASSET_TYPE = "fx"
 # Fixed-principal instrument: never priced, valued at book value (see portfolio._portfolio_pl_rows).
 GIC_ASSET_TYPE = "gic"
 PRICE_TIMEOUT_SECONDS = 10
+
+
+class PriceHistoryUnavailable(Exception):
+    pass
 
 
 def normalize_provider_symbol(symbol: str) -> str:
@@ -373,6 +379,47 @@ def fetch_prices(provider_symbols: list[str]) -> dict[str, float]:
         if not series.empty:
             prices[symbol] = float(series.iloc[-1])
     return prices
+
+
+def fetch_adjusted_history(
+    symbols: tuple[str, ...], start: date, end: date,
+) -> dict[str, dict[date, float]]:
+    return _download_adjusted_history(symbols, start, end, int(utcnow().timestamp()) // 900)
+
+
+@lru_cache(maxsize=16)
+def _download_adjusted_history(
+    symbols: tuple[str, ...], start: date, end: date, cache_window: int,
+) -> dict[str, dict[date, float]]:
+    try:
+        data = _yf().download(
+            list(symbols),
+            start=start.isoformat(),
+            end=(end + timedelta(days=1)).isoformat(),
+            interval="1d",
+            auto_adjust=True,
+            ignore_tz=True,
+            progress=False,
+            threads=True,
+            timeout=PRICE_TIMEOUT_SECONDS,
+            multi_level_index=True,
+        )
+        closes = data["Close"]
+    except Exception as exc:
+        raise PriceHistoryUnavailable from exc
+
+    history = {
+        symbol: {
+            timestamp.date(): float(price)
+            for timestamp, price in closes[symbol].dropna().items()
+            if isfinite(price) and price > 0
+        }
+        for symbol in symbols
+        if symbol in closes
+    }
+    if not any(history.values()):
+        raise PriceHistoryUnavailable
+    return history
 
 
 def fetch_price(provider_symbol: str) -> tuple[float, str | None, datetime]:

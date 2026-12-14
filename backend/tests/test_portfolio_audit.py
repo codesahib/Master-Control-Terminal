@@ -124,6 +124,8 @@ def test_missing_fx_rate_is_flagged_not_silently_dropped():
         assert health["fx_missing"] == 2  # NVDA holding and USD cash
         assert overview["health"]["fx_missing"] == 2
         assert overview["totals"]["book_value"] == 400 + 500 + 50 - 50  # CAD rows only
+        assert overview["insights"]["valued_positions"] == 2
+        assert overview["insights"]["positions"] == 3
 
 
 def test_withdrawal_reduces_cash_and_health_reports_negative_and_idle_cash():
@@ -199,7 +201,9 @@ def test_overview_totals_and_snapshot_history():
     with _sessionmaker()() as db:
         _portfolio(db)
 
-        totals = portfolio_overview(db)["totals"]
+        overview = portfolio_overview(db)
+        totals = overview["totals"]
+        insights = overview["insights"]
         record_portfolio_snapshots(db)
         record_portfolio_snapshots(db)  # same day: upsert, not duplicate
 
@@ -209,11 +213,40 @@ def test_overview_totals_and_snapshot_history():
         assert totals["unrealized_pl"] == 180
         assert totals["unrealized_pl_pct"] == round(180 / 690 * 100, 2)
         assert totals["investable_cash"] == 540
+        assert insights["largest_holding"] == {"symbol": "XEQT", "share_pct": round(660 / 870 * 100, 2)}
+        assert insights["top_three_pct"] == 100
+        assert insights["valued_positions"] == insights["positions"] == 3
         assert db.query(PortfolioSnapshot).count() == 2
 
         client = _client(db)
         history = client.get("/portfolio/history", headers={"X-Requested-With": "master-terminal"}).json()
         assert history == [{"date": str(market_date()), "book_value": 1180, "market_value": 1360, "currency": "CAD"}]
+
+
+def test_overview_income_uses_calendar_year_and_counts_recorded_income_once(monkeypatch):
+    monkeypatch.setattr("app.services.portfolio.market_date", lambda: date(2026, 6, 30))
+    with _sessionmaker()() as db:
+        _portfolio(db)
+        tfsa = db.query(Account).filter_by(name="TFSA").one()
+        ws = db.query(Platform).filter_by(canonical_name="Wealthsimple").one()
+        xeqt = db.query(Instrument).filter_by(symbol="XEQT").one()
+        prior = _txn(tfsa, ws, TransactionType.dividend_interest, 12)
+        prior.transaction_date = date(2025, 12, 31)
+        pending = _txn(tfsa, ws, TransactionType.dividend_interest, 20)
+        pending.transaction_date = date(2026, 7, 1)
+        db.add_all([
+            prior,
+            pending,
+            _txn(tfsa, ws, TransactionType.dividend_interest, 28),
+            _txn(tfsa, ws, TransactionType.dividend_interest, 5, currency="USD"),
+            _txn(tfsa, ws, TransactionType.dividend_reinvestment, 28, instrument_id=xeqt.id, quantity=0.5),
+        ])
+        db.commit()
+
+        assert portfolio_overview(db, year=2026)["insights"]["recorded_income"] == 35
+        assert portfolio_overview(db, year=2026, currency="USD")["insights"]["recorded_income"] == 25
+        assert portfolio_overview(db, year=2025)["insights"]["recorded_income"] == 12
+        assert portfolio_overview(db)["insights"]["recorded_income"] == 47
 
 
 def test_sort_pl_rows_by_market_value_puts_unpriced_rows_last():

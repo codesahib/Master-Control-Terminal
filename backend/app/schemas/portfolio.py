@@ -1,5 +1,5 @@
 import datetime as dt
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -39,11 +39,26 @@ class DistributionSetRead(BaseModel):
     platform: list[DistributionPoint]
 
 
+class HoldingShareRead(BaseModel):
+    symbol: str
+    share_pct: float
+
+
+class PortfolioInsightsRead(BaseModel):
+    recorded_income: float | None
+    income_fx_missing: bool
+    largest_holding: HoldingShareRead | None
+    top_three_pct: float | None
+    valued_positions: int
+    positions: int
+
+
 class PortfolioOverviewRead(BaseModel):
     totals: PortfolioTotalsRead
     summary: PortfolioSummaryRead
     distribution: DistributionSetRead
     health: PortfolioHealthRead
+    insights: PortfolioInsightsRead
 
 
 class PortfolioHistoryPoint(BaseModel):
@@ -51,6 +66,24 @@ class PortfolioHistoryPoint(BaseModel):
     book_value: float
     market_value: float
     currency: str
+
+
+class PortfolioMoverRead(BaseModel):
+    symbol: str
+    return_pct: float
+    end_date: dt.date
+
+
+class PortfolioMoverPeriodRead(BaseModel):
+    gainers: list[PortfolioMoverRead]
+    losers: list[PortfolioMoverRead]
+    covered: int
+
+
+class PortfolioMoversRead(BaseModel):
+    as_of: dt.date
+    eligible: int
+    periods: dict[Literal["1W", "1M", "3M", "6M", "1Y", "YTD"], PortfolioMoverPeriodRead]
 
 
 class TimeSeriesRead(BaseModel):

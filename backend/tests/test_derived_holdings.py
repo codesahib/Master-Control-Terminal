@@ -377,6 +377,11 @@ def test_holdings_and_pl_group_symbol_with_platform_children():
         assert holding["average_price"] == 56
         assert [child["platform_name"] for child in holding["children"]] == ["Questrade", "Wealthsimple"]
         assert [child["quantity"] for child in holding["children"]] == [2, 3]
+        filtered = grouped_holdings(db, account="TFSA", year=2026, platform="questrade")
+        assert all(child["platform_name"] == "Questrade" for row in filtered for child in row["children"])
+        position = next(row for row in filtered if row["symbol"] == "VEQT")
+        assert (position["quantity"], position["book_value"], position["average_price"]) == (2, 100, 50)
+        assert grouped_holdings(db, account="TFSA", year=2026, platform="Unknown") == []
         assert pl["market_value"] == 350
         assert pl["unrealized_pl"] == 70
         assert pl["unrealized_pl_pct"] == 25

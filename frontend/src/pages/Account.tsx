@@ -14,10 +14,11 @@ const PAGE_SIZE = 20;
 const ACCOUNT_TYPES: TransactionType[] = ["investment_buy", "opening_position", "investment_sell", "transfer", "dividend_interest", "dividend_reinvestment", "quantity_adjustment", "currency_exchange", "withdrawal"];
 
 export function Account({ name }: { name: string }) {
-  const { year, openModal } = useApp();
+  const { year, platforms, openModal } = useApp();
   const actions = useRecordActions();
   const [type, setType] = useState<TransactionType | "">("");
   const [platform, setPlatform] = useState("");
+  const [holdingsPlatform, setHoldingsPlatform] = useState("");
   const [direction, setDirection] = useState<"asc" | "desc">("desc");
   const [page, setPage] = useState(1);
   useEffect(() => setPage(1), [year]);
@@ -35,7 +36,12 @@ export function Account({ name }: { name: string }) {
     ...(platform ? { platform } : {}),
     ...yp,
   });
-  const holdingsQ = useApi<Holding[]>("/holdings", { account: name, ...yp });
+  const holdingsQ = useApi<Holding[]>("/holdings", {
+    account: name,
+    ...(holdingsPlatform ? { platform: holdingsPlatform } : {}),
+    ...yp,
+  });
+  const holdings = holdingsQ.loading ? [] : holdingsQ.data || [];
   const room = roomQ.data?.find((row) => row.account === name);
   const used = room && room.total_room > 0 ? Math.min(100, (room.used / room.total_room) * 100) : 0;
   const reset = <T,>(setter: (value: T) => void) => (value: T) => { setter(value); setPage(1); };
@@ -94,18 +100,28 @@ export function Account({ name }: { name: string }) {
         emptyMessage={activityQ.loading ? "Loading…" : "No account transactions match these filters."}
       />
 
-      <section className="card s12" aria-labelledby="derived-t">
-        <div className="card-h"><h2 className="card-t" id="derived-t">Derived holdings</h2><span className="muted">Built from your transactions, at book value</span></div>
+      <section className="card s12" aria-labelledby="derived-t" aria-busy={holdingsQ.loading}>
+        <div className="card-h">
+          <div><h2 className="card-t" id="derived-t">Derived holdings</h2><span className="muted">Built from your transactions, at book value</span></div>
+          <label className="select-wrap">
+            <span className="sr-only">Platform</span>
+            <select className="select" value={holdingsPlatform} onChange={(event) => setHoldingsPlatform(event.target.value)}>
+              <option value="">All platforms</option>
+              {platforms.map((value) => <option key={value} value={value}>{value}</option>)}
+            </select>
+            <Icon name="chevron" size={16} />
+          </label>
+        </div>
         <div className="tbl-wrap">
           <table className="tbl tbl-sticky compact">
             <thead>
               <tr><th>Symbol</th><th className="r">Quantity</th><th className="r">Avg cost</th><th className="r">Book value</th><th>Category</th><th>As of</th><th><span className="sr-only">Expand</span></th></tr>
             </thead>
             <tbody>
-              {(holdingsQ.data || []).map((holding) => {
+              {holdings.map((holding) => {
                 const children = holding.children || [];
                 const canExpand = children.length > 1;
-                const open = expanded.includes(holding.id);
+                const open = canExpand && expanded.includes(holding.id);
                 return (
                   <Fragment key={holding.id}>
                     <tr>
@@ -131,7 +147,11 @@ export function Account({ name }: { name: string }) {
                   </Fragment>
                 );
               })}
-              {!holdingsQ.loading && (holdingsQ.data || []).length === 0 && <tr className="empty-row"><td colSpan={7} className="empty">No holdings for {name} in {yearLabel(year)}.</td></tr>}
+              {!holdingsQ.error && holdings.length === 0 && (
+                <tr className="empty-row"><td colSpan={7} className="empty">
+                  {holdingsQ.loading ? "Loading holdings…" : `No holdings for ${name}${holdingsPlatform ? ` on ${holdingsPlatform}` : ""} in ${yearLabel(year)}.`}
+                </td></tr>
+              )}
             </tbody>
           </table>
         </div>

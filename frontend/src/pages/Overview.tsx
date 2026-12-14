@@ -6,10 +6,67 @@ import { useApp, yearLabel, yearParams } from "../context";
 import { errorMessage, money, pct, shortDate, signedMoney, timeAgo, TYPE_LABELS } from "../lib/format";
 import { useApi } from "../lib/useApi";
 import { href } from "../router";
-import type { ContributionRoom, HistoryPoint, PaginatedTransactions, PortfolioOverview, TimeSeriesPoint } from "../types";
+import type { ContributionRoom, HistoryPoint, MoverPeriod, PaginatedTransactions, PortfolioMover, PortfolioMovers, PortfolioOverview, TimeSeriesPoint } from "../types";
 
 type Tab = "sector" | "account" | "platform";
 const RANGES = ["1M", "3M", "YTD", "1Y", "All"] as const;
+const MOVER_PERIODS: MoverPeriod[] = ["1W", "1M", "3M", "6M", "1Y", "YTD"];
+
+function MoverList({ title, rows, tone }: { title: string; rows: PortfolioMover[]; tone: "pos" | "neg" }) {
+  return (
+    <div>
+      <h3 className={`mover-heading ${tone}`}>{title}</h3>
+      {rows.length ? (
+        <ol className="mover-list">
+          {rows.map((row) => (
+            <li key={row.symbol}>
+              <b className="ell" title={row.symbol}>{row.symbol}</b>
+              <span className={`num ${tone}`} title={`Price through ${shortDate(row.end_date)}`}>{pct(row.return_pct)}</span>
+            </li>
+          ))}
+        </ol>
+      ) : <p className="empty">No {title.toLowerCase()} in this period.</p>}
+    </div>
+  );
+}
+
+function OverviewMovers() {
+  const { year } = useApp();
+  const [period, setPeriod] = useState<MoverPeriod>("1W");
+  const movers = useApi<PortfolioMovers>("/portfolio/movers", yearParams(year));
+  const selected = movers.data?.periods[period];
+
+  return (
+    <section className="card s12" aria-labelledby="movers-t">
+      <div className="card-h">
+        <div>
+          <h2 className="card-t" id="movers-t">Top 5 gainers and losers</h2>
+          <p className="muted">Listed holdings · Return in trading currency, including dividends</p>
+        </div>
+        <div className="seg mover-periods" role="group" aria-label="Ranking period">
+          {MOVER_PERIODS.map((value) => (
+            <button key={value} type="button" className={period === value ? "on" : ""} aria-pressed={period === value} onClick={() => setPeriod(value)}>{value}</button>
+          ))}
+        </div>
+      </div>
+      <div aria-live="polite" aria-busy={movers.loading}>
+        {movers.loading ? <p className="empty">Loading returns…</p>
+          : movers.error ? <p className="form-error">{errorMessage(movers.error, "Market price history could not be loaded.")}</p>
+          : selected?.covered ? (
+            <>
+              <div className="mover-columns">
+                <MoverList title="Gainers" rows={selected.gainers} tone="pos" />
+                <MoverList title="Losers" rows={selected.losers} tone="neg" />
+              </div>
+              {movers.data && selected.covered < movers.data.eligible && (
+                <p className="muted mover-coverage">Price history available for {selected.covered} of {movers.data.eligible} listed holdings.</p>
+              )}
+            </>
+          ) : <p className="empty">{movers.data?.eligible ? "No holdings have price history for this period." : "No listed holdings to rank."}</p>}
+      </div>
+    </section>
+  );
+}
 
 export function rrspDeadline(taxYear: number) {
   const deadline = new Date(taxYear + 1, 0, 1 + 59);
@@ -58,6 +115,8 @@ export function Overview() {
 
   const summary = overview.data?.summary;
   const totals = overview.data?.totals;
+  const insights = overview.data?.insights;
+  const largest = insights?.largest_holding;
   const health = apiHealth || overview.data?.health;
   const distribution = overview.data?.distribution?.[tab] || [];
   const room = roomQ.data || [];
@@ -176,6 +235,31 @@ export function Overview() {
           <span className="muted money">{room.map((row) => `${row.account} ${row.remaining > 0 ? money(row.remaining, "CAD", 0) : row.remaining < 0 ? "over" : "maxed"}`).join(" · ")}</span>
         </div>
       </section>
+
+      <section className="card s12" aria-labelledby="insights-t" aria-busy={overview.loading}>
+        <div className="card-h"><h2 className="card-t" id="insights-t">Portfolio insights</h2></div>
+        <dl className="insight-grid">
+          <div className="kpi">
+            <dt className="sub">Dividends &amp; interest · {yearLabel(year)}</dt>
+            <dd className="kpi-v num money">{money(insights?.recorded_income, valueCurrency)}</dd>
+            <dd className="muted">{insights?.income_fx_missing ? "Some entries need an exchange rate" : "From recorded income entries"}</dd>
+          </div>
+          <div className="kpi">
+            <dt className="sub">Largest holding</dt>
+            <dd className="kpi-v num">{pct(largest?.share_pct, false)}</dd>
+            <dd className="muted">
+              {largest && insights ? `${largest.symbol} · Top 3 hold ${pct(insights.top_three_pct, false)} of valued investments` : "Share of valued investments"}
+            </dd>
+          </div>
+          <div className="kpi">
+            <dt className="sub">Valuation coverage</dt>
+            <dd className="kpi-v num">{insights ? `${insights.valued_positions} / ${insights.positions}` : "–"}</dd>
+            <dd className="muted">Positions with a value in {valueCurrency}</dd>
+          </div>
+        </dl>
+      </section>
+
+      <OverviewMovers />
 
       <section className="card s5" aria-labelledby="acct-t">
         <div className="card-h"><h2 className="card-t" id="acct-t">Accounts</h2><a className="link" href={href("/room")}>Contribution limits</a></div>
