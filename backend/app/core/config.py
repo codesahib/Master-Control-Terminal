@@ -81,6 +81,10 @@ class Settings(BaseModel):
     api_token: str | None = load_api_token()
     cors_origins: list[str] = load_cors_origins()
     allowed_hosts: list[str] = load_allowed_hosts()
+    access_required: bool = os.getenv("CF_ACCESS_REQUIRED") == "1"
+    access_team_domain: str = os.getenv("CF_ACCESS_TEAM_DOMAIN", "")
+    access_audience: str = os.getenv("CF_ACCESS_AUDIENCE", "")
+    access_email: str = os.getenv("CF_ACCESS_EMAIL", "")
 
 
 settings = Settings()

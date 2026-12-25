@@ -1,0 +1,4 @@
+[submodule "personal-website"]
+	path = personal-website
+	url = https://github.com/codesahib/gursahibsingh.git
+	branch = master

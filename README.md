@@ -11,6 +11,8 @@ Personal finance console for RRSP, TFSA and FHSA accounts. FastAPI + SQLAlchemy 
 - JSON export and restore. The app downloads a fresh export before every restore.
 
 ## Run with Docker
+
+To host the personal website and authenticated terminal on the same domain, follow [the combined hosting guide](docs/hosting.md). The existing local development commands are below.
 Create `.env` from `.env.example`.
 
 | Variable | Purpose |

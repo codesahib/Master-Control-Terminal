@@ -1,0 +1,26 @@
+name: master-control-terminal-hosted
+
+services:
+  api:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${DATABASE_POOLER_URL:-${DATABASE_URL:?Set DATABASE_URL in .env}}
+      ALLOWED_HOSTS: localhost,127.0.0.1
+      CF_ACCESS_REQUIRED: "1"
+      CF_ACCESS_TEAM_DOMAIN: ${CF_ACCESS_TEAM_DOMAIN:?Set CF_ACCESS_TEAM_DOMAIN in .env}
+      CF_ACCESS_AUDIENCE: ${CF_ACCESS_AUDIENCE:?Set CF_ACCESS_AUDIENCE in .env}
+      CF_ACCESS_EMAIL: ${CF_ACCESS_EMAIL:?Set CF_ACCESS_EMAIL in .env}
+
+  gateway:
+    build:
+      context: .
+      dockerfile: deployment/Dockerfile
+      args:
+        WEBSITE_REVISION: ${WEBSITE_REVISION:-unknown}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${HOSTED_PORT:-8080}:8080"
+    depends_on:
+      api:
+        condition: service_started

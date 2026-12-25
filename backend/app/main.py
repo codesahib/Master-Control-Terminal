@@ -8,18 +8,26 @@ from fastapi.security import APIKeyHeader
 
 from app.api.routes import router as api_router
 from app.core.config import settings
+from app.core.access import require_access
 from app.db.session import SessionLocal
 from app.services.finance import seed_contribution_limits, seed_reference_data
 
 REQUESTED_WITH = "master-terminal"
 api_token_header = APIKeyHeader(name="X-API-Token", auto_error=False)
 requested_with_header = APIKeyHeader(name="X-Requested-With", auto_error=False)
+access_header = APIKeyHeader(name="Cf-Access-Jwt-Assertion", auto_error=False)
 
 
 def require_api_client(
     token: str | None = Security(api_token_header),
     requested_with: str | None = Security(requested_with_header),
+    access_assertion: str | None = Security(access_header),
 ) -> None:
+    if settings.access_required:
+        require_access(access_assertion)
+        if requested_with != REQUESTED_WITH:
+            raise HTTPException(status_code=403, detail="Missing X-Requested-With header")
+        return
     # A custom header forces a CORS preflight, which CORS_ORIGINS rejects for other sites.
     if settings.api_token:
         if not token or not secrets.compare_digest(token, settings.api_token):
@@ -40,7 +48,10 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="Master Terminal API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="Master Terminal API", version="0.1.0", lifespan=lifespan,
+              docs_url=None if settings.access_required else "/docs",
+              redoc_url=None if settings.access_required else "/redoc",
+              openapi_url=None if settings.access_required else "/openapi.json")
 
 app.add_middleware(
     CORSMiddleware,
@@ -55,6 +66,12 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_hosts)
 
 @app.get("/health")
 def health():
+    return {"status": "ok"}
+
+
+@app.get("/internal/access-check", include_in_schema=False)
+def access_check(assertion: str | None = Security(access_header)):
+    require_access(assertion)
     return {"status": "ok"}
 
 

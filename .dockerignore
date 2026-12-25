@@ -1,0 +1,14 @@
+**
+!frontend/
+!frontend/**
+!personal-website/
+!personal-website/frontend/
+!personal-website/frontend/**
+!deployment/
+!deployment/**
+**/node_modules
+**/build
+**/dist
+**/.env*
+**/.git
+**/*.tsbuildinfo

@@ -55,6 +55,9 @@ api.interceptors.response.use(
   },
   (error) => {
     stopLoading(error.config);
+    if (import.meta.env.VITE_ACCESS_ENABLED === "true" && error.response?.status === 401) {
+      window.location.replace("/login");
+    }
     return Promise.reject(error);
   }
 );

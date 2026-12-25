@@ -38,6 +38,12 @@ export function More() {
             </button>
           </li>
         </ul>
+        {import.meta.env.VITE_ACCESS_ENABLED === "true" && (
+          <>
+            <h2 className="sec-t">Session</h2>
+            <a className="list-row" href="/cdn-cgi/access/logout"><span className="grow">Sign out</span><Icon name="right" size={16} /></a>
+          </>
+        )}
       </section>
     </div>
   );
