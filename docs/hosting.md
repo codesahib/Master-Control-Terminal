@@ -2,6 +2,19 @@
 
 The personal website remains an independent GitHub Pages project. This repository includes it as the `personal-website` submodule and builds both React frontends into an Nginx gateway. The hosted Compose configuration uses Cloudflare Tunnel and a built-in owner-only login by default. It does not require enrolling in Cloudflare Zero Trust or adding a billing method. Your existing development Compose configuration remains available separately.
 
+## Current deployment on Buggi
+
+| Setting | Value |
+| --- | --- |
+| Hosting machine | Ubuntu, `gursahib@Buggi` |
+| Checkout | `~/Master-Control-Terminal` |
+| Public origin | `https://codesahib.com` |
+| Cloudflare Tunnel | `Web`, forwarding to `http://127.0.0.1:8081` |
+| Authentication | Local owner login at `/login` |
+| Website synchronization | User cron job every 15 minutes, logged to `~/master-terminal-website-sync.log` |
+
+Port 8081 is configured on Buggi because an older test deployment occupies 8080. Cloudflare handles HTTP-to-HTTPS and www-to-root redirects and bypasses caching on the private routes. The hosted API and gateway restart automatically with Docker. The original Dynadot nameservers were replaced with `thaddeus.ns.cloudflare.com` and `vera.ns.cloudflare.com` to activate Cloudflare DNS.
+
 ## 1. Prepare the hosting laptop
 
 Install Git and Docker with Compose, then clone the repository recursively, or initialize the submodule in an existing checkout.
@@ -148,6 +161,8 @@ On Ubuntu, run `crontab -e` as the hosting user and add the following line (repl
 ## 6. Switch back to website-only hosting
 
 Restore the saved GitHub Pages DNS records and ensure the custom domain is configured in the original website repository. Check that GitHub Pages HTTPS works and disable the tunnel's published route for this hostname. The Cloudflare Access application can be disabled or removed when the terminal is no longer hosted.
+
+For `codesahib.com`, the original GitHub Pages records were four DNS-only A records at the apex (`185.199.108.153`, `185.199.109.153`, `185.199.110.153`, and `185.199.111.153`) and a DNS-only `www` CNAME pointing to `codesahib.com`. Keep the Cloudflare nameservers and replace the tunnel record with these records to switch back. Verify the website is published and the custom domain is configured in GitHub Pages before retiring the hosted gateway. No registrar or nameserver change is necessary for that switch.
 
 Stop the website synchronization job and hosted stack:
 
