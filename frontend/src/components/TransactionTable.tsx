@@ -84,8 +84,9 @@ export function TransactionTable<T extends Row>({ title, rows, variant = "all", 
                   <td data-label="Platform">{row.source_platform_name ? `${row.source_platform_name} to ${row.platform_name || "–"}` : row.platform_name || "–"}</td>
                   {!isContributions && (
                     <td data-label="Symbol">
-                      <b className="mono">{row.symbol || "–"}</b>
-                      {(row.precise_category || row.broad_category) && <div className="muted">{row.precise_category || row.broad_category}</div>}
+                      <div><b className="mono">{row.symbol || "–"}</b>
+                        {(row.precise_category || row.broad_category) && <div className="muted">{row.precise_category || row.broad_category}</div>}
+                      </div>
                     </td>
                   )}
                   <td data-label="Amount" className={`r num money ${tone}`}>{money(row.amount, row.currency)}</td>
@@ -93,8 +94,10 @@ export function TransactionTable<T extends Row>({ title, rows, variant = "all", 
                   <td data-label="Notes" className="notes">{row.notes || "–"}</td>
                   {(onEdit || onDelete) && (
                     <td data-label="Actions" className="row-actions">
+                      <div className="transaction-actions">
                       {onEdit && <button className="btn btn-g icon-btn sm" type="button" onClick={() => onEdit(row)} aria-label={`Edit ${TYPE_LABELS[type]} on ${row.transaction_date}`}><Icon name="edit" size={16} /></button>}
                       {onDelete && <button className="btn btn-g icon-btn sm danger" type="button" onClick={() => onDelete(row)} aria-label={`Delete ${TYPE_LABELS[type]} on ${row.transaction_date}`}><Icon name="trash" size={16} /></button>}
+                      </div>
                     </td>
                   )}
                 </tr>

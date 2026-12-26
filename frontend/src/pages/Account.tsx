@@ -113,7 +113,7 @@ export function Account({ name }: { name: string }) {
           </label>
         </div>
         <div className="tbl-wrap">
-          <table className="tbl tbl-sticky compact">
+          <table className="tbl tbl-sticky compact tbl-cards derived-table">
             <thead>
               <tr><th>Symbol</th><th className="r">Quantity</th><th className="r">Avg cost</th><th className="r">Book value</th><th>Category</th><th>As of</th><th><span className="sr-only">Expand</span></th></tr>
             </thead>
@@ -125,23 +125,23 @@ export function Account({ name }: { name: string }) {
                 return (
                   <Fragment key={holding.id}>
                     <tr>
-                      <td><b className="mono">{holding.symbol}</b><div className="muted">{canExpand ? `${children.length} platforms` : holding.platform_name || children[0]?.platform_name || "–"}</div></td>
-                      <td className="r num">{quantity(holding.quantity)}</td>
-                      <td className="r num">{holding.average_price ? money(holding.average_price, holding.currency, 4) : "–"}</td>
-                      <td className="r num money">{money(holding.book_value, holding.currency)}</td>
-                      <td>{holding.precise_category || holding.broad_category || "–"}</td>
-                      <td className="nowrap">{shortDate(holding.as_of_date)}</td>
-                      <td>{canExpand && <button className={`exp${open ? " open" : ""}`} type="button" aria-expanded={open} aria-label={open ? "Hide platforms" : "Show platforms"} onClick={() => setExpanded((current) => (open ? current.filter((id) => id !== holding.id) : [...current, holding.id]))}><Icon name="chevron" size={16} /></button>}</td>
+                      <td data-label="Symbol"><div><b className="mono">{holding.symbol}</b><div className="muted">{canExpand ? `${children.length} platforms` : holding.platform_name || children[0]?.platform_name || "–"}</div></div></td>
+                      <td data-label="Quantity" className="r num">{quantity(holding.quantity)}</td>
+                      <td data-label="Avg cost" className="r num">{holding.average_price ? money(holding.average_price, holding.currency, 4) : "–"}</td>
+                      <td data-label="Book value" className="r num money">{money(holding.book_value, holding.currency)}</td>
+                      <td data-label="Category">{holding.precise_category || holding.broad_category || "–"}</td>
+                      <td data-label="As of" className="nowrap">{shortDate(holding.as_of_date)}</td>
+                      <td className={canExpand ? "" : "no-mobile-action"} data-label="Platforms">{canExpand && <button className={`exp${open ? " open" : ""}`} type="button" aria-expanded={open} aria-label={open ? "Hide platforms" : "Show platforms"} onClick={() => setExpanded((current) => (open ? current.filter((id) => id !== holding.id) : [...current, holding.id]))}><Icon name="chevron" size={16} /></button>}</td>
                     </tr>
                     {open && children.map((child) => (
                       <tr className="kid" key={child.id}>
-                        <td><span className="kid-n">{child.platform_name || "–"}</span></td>
-                        <td className="r num">{quantity(child.quantity)}</td>
-                        <td className="r num">{child.average_price ? money(child.average_price, child.currency, 4) : "–"}</td>
-                        <td className="r num money">{money(child.book_value, child.currency)}</td>
-                        <td>{child.precise_category || child.broad_category || "–"}</td>
-                        <td className="nowrap">{shortDate(child.as_of_date)}</td>
-                        <td />
+                        <td data-label="Platform"><span className="kid-n">{child.platform_name || "–"}</span></td>
+                        <td data-label="Quantity" className="r num">{quantity(child.quantity)}</td>
+                        <td data-label="Avg cost" className="r num">{child.average_price ? money(child.average_price, child.currency, 4) : "–"}</td>
+                        <td data-label="Book value" className="r num money">{money(child.book_value, child.currency)}</td>
+                        <td data-label="Category">{child.precise_category || child.broad_category || "–"}</td>
+                        <td data-label="As of" className="nowrap">{shortDate(child.as_of_date)}</td>
+                        <td className="no-mobile-action" />
                       </tr>
                     ))}
                   </Fragment>

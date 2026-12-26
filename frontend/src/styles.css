@@ -384,6 +384,8 @@ kbd {
   position: relative;
   display: inline-flex;
   align-items: center;
+  min-width: 0;
+  max-width: 100%;
 }
 .select-wrap .ico {
   position: absolute;
@@ -394,6 +396,8 @@ kbd {
 .select,
 .inp {
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   height: var(--ctl);
   padding: 0 12px;
   border: 1px solid var(--border-strong);
@@ -1457,6 +1461,7 @@ a.list-row:hover,
   grid-template-columns: minmax(0, 1fr) 320px;
 }
 .dlg-main {
+  min-width: 0;
   min-height: 0;
   padding: 22px 24px 28px;
   overflow-y: auto;
@@ -1723,7 +1728,7 @@ a.list-row:hover,
   flex: 1;
   align-items: center;
   gap: 12px;
-  min-width: 200px;
+  min-width: min(200px, 100%);
   cursor: pointer;
 }
 .fund-b {
@@ -1735,6 +1740,7 @@ a.list-row:hover,
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
 }
 .fund-amt .grp {
   width: 160px;
@@ -1963,8 +1969,8 @@ a.list-row:hover,
   }
 }
 
-/* Phones: full-screen dialogs, cards instead of tables, one-column forms. */
-@media (max-width: 599px) {
+/* Touch layouts: cards instead of horizontally scrolling tables. */
+@media (max-width: 1099px) {
   .card {
     padding: 16px;
     border-radius: 14px;
@@ -2037,6 +2043,9 @@ a.list-row:hover,
   .tbl-cards td {
     display: block;
   }
+  .tbl-cards.tbl-sticky {
+    min-width: 0;
+  }
   .tbl-cards thead {
     display: none;
   }
@@ -2054,15 +2063,49 @@ a.list-row:hover,
   .tbl-cards td,
   .tbl-cards td:first-child,
   .tbl-cards td:last-child {
-    display: flex;
-    justify-content: space-between;
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    align-items: center;
+    justify-items: end;
     gap: 12px;
     padding: 9px 12px;
     text-align: right;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    min-width: 0;
+  }
+  .tbl-cards td:first-child {
+    position: static;
+    box-shadow: none;
+  }
+  .tbl-cards td > * {
+    max-width: 100%;
+    min-width: 0;
+  }
+  .tbl-cards td.no-mobile-action {
+    display: none;
+  }
+  .tbl-cards .kid-n {
+    padding-left: 0;
+  }
+  .tbl-cards .kid {
+    margin-left: 12px;
+  }
+  .tbl-cards .type-chip {
+    height: auto;
+    min-height: 24px;
+    white-space: normal;
+    text-align: left;
+    padding-block: 4px;
+  }
+  .transaction-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
   }
   .tbl-cards td::before {
     content: attr(data-label);
-    flex: none;
+    justify-self: start;
     color: var(--text-3);
     font-weight: 500;
     text-align: left;
@@ -2074,6 +2117,8 @@ a.list-row:hover,
     max-width: none;
   }
   .tbl-cards .empty-row td {
+    display: block;
+    text-align: center;
     justify-content: center;
   }
   .tbl-cards .empty-row td::before {
@@ -2082,6 +2127,51 @@ a.list-row:hover,
   .tbl-cards tbody tr:hover td {
     background: none;
   }
+  .seg-scroll {
+    width: 100%;
+    overflow: visible;
+  }
+  .seg-scroll button {
+    flex: 1;
+    min-width: 0;
+    white-space: normal;
+    padding-inline: 6px;
+  }
+  .card-h > *, .hero-h > *, .list-row > *, .row > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .list-row > .grow { flex: 1 1 100px; overflow-wrap: anywhere; }
+  .link {
+    margin-inline: 0;
+    white-space: normal;
+  }
+  .seg {
+    max-width: 100%;
+    height: auto;
+    min-height: var(--ctl);
+    flex-wrap: wrap;
+  }
+  .seg button {
+    min-height: calc(var(--ctl) - 8px);
+    max-width: 100%;
+    height: auto;
+    white-space: normal;
+    padding-inline: 8px;
+  }
+  .hc-h .hold-n, .hc-r, .det > *, .plat-list li > *, .act-b, .acct-n, .kpi-v {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .tab {
+    min-width: 0;
+    flex: 1;
+  }
+  .fab { flex: none; }
+}
+
+/* Phones: full-screen dialogs and one-column forms. */
+@media (max-width: 599px) {
   .ftot {
     display: none;
   }
@@ -2126,22 +2216,31 @@ a.list-row:hover,
     grid-column: span 1;
   }
   .types {
-    display: flex;
-    margin: 0 -16px;
-    padding: 0 16px 4px;
-    overflow-x: auto;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
   }
   .type {
-    flex: none;
     flex-direction: row;
+    justify-content: flex-start;
     min-height: 44px;
-    padding: 0 14px;
-    border-radius: 999px;
+    padding: 8px 12px;
+    text-align: left;
   }
   .fund-amt,
   .fund-amt .grp {
     width: 100%;
   }
+  .fund-amt .grp { flex: 1; min-width: 0; }
+  .fund-amt .btn { flex: none; }
+  .inp, .grp input, .combo input, .select, .grp select.suf {
+    font-size: 16px;
+  }
+  input[type="date"] {
+    display: block;
+    appearance: none;
+    -webkit-appearance: none;
+  }
+  input[type="date"]::-webkit-date-and-time-value { text-align: left; }
   .grp-sm {
     width: 140px;
   }
@@ -2164,6 +2263,12 @@ a.list-row:hover,
   .list-row .seg button {
     padding: 0 8px;
   }
+  .kpi-v, .big, .sum-head, .muted, .sub { overflow-wrap: anywhere; }
+  .mover-columns { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .hero-h .seg button { min-width: 0; }
+  .dlg-f .grow { display: none; }
+  .dlg-f .btn { min-width: 0; white-space: normal; height: auto; min-height: var(--ctl); }
+  .dlg-f .btn-danger-g { flex: 1 0 100%; justify-content: flex-start; }
 }
 
 @media (prefers-reduced-motion: reduce) {

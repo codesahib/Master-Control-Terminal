@@ -39,6 +39,7 @@ type Colors = ReturnType<typeof useChartColors>;
 
 function tooltip(colors: Colors) {
   return {
+    confine: true,
     backgroundColor: colors.tooltipBg,
     borderColor: colors.border,
     textStyle: { color: colors.text, fontFamily: "Geist, system-ui, sans-serif", fontSize: 12 },

@@ -13,8 +13,6 @@ interface DialogProps {
   busy?: boolean;
 }
 
-const FIRST_FIELD = "[data-autofocus], .dlg-main input:not([type=hidden]):not([type=checkbox]), .dlg-main select, .dlg-main textarea";
-
 // Native <dialog>: Escape, focus trap and backdrop come from the browser. `busy` blocks closing mid-save.
 export function Dialog({ title, subtitle, onClose, children, footer, aside, size = "md", busy = false }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -25,7 +23,8 @@ export function Dialog({ title, subtitle, onClose, children, footer, aside, size
     const opener = document.activeElement as HTMLElement | null;
     if (dialog && !dialog.open) {
       dialog.showModal();
-      dialog.querySelector<HTMLElement>(FIRST_FIELD)?.focus();
+      // Keep initial focus away from inputs so opening a dialog never opens a date picker or keyboard.
+      (dialog.querySelector<HTMLElement>("[data-autofocus]") ?? dialog.querySelector<HTMLElement>(".dlg-title h2"))?.focus({ preventScroll: true });
     }
     return () => {
       if (dialog?.open) dialog.close();
@@ -46,7 +45,7 @@ export function Dialog({ title, subtitle, onClose, children, footer, aside, size
     >
       <header className="dlg-h">
         <div className="dlg-title">
-          <h2 id={titleId}>{title}</h2>
+          <h2 id={titleId} tabIndex={-1}>{title}</h2>
           {subtitle && <p className="sub">{subtitle}</p>}
         </div>
         <kbd className="hide-touch">Esc</kbd>

@@ -7,7 +7,7 @@ import { lookup } from "node:dns/promises";
 import { mkdirSync, writeFileSync } from "node:fs";
 
 const OUT = process.env.OUT || "audit-output/screens";
-const WIDTHS = [[360, 740], [390, 844], [768, 1024], [834, 1194], [1024, 768], [1280, 800], [1440, 900], [1920, 1080]];
+const WIDTHS = [[320, 640], [360, 740], [393, 852], [430, 932], [768, 1024], [834, 1194], [1024, 768], [1280, 800], [1440, 900], [1920, 1080]];
 mkdirSync(OUT, { recursive: true });
 
 // Vite rejects unknown Host headers; an IP literal always passes its host check.
@@ -58,7 +58,7 @@ async function discoverPages(page) {
 }
 
 function measure() {
-  const vw = window.innerWidth;
+  const vw = document.documentElement.clientWidth;
   const scroller = (el) => { for (let n = el.parentElement; n; n = n.parentElement) { const o = getComputedStyle(n).overflowX; if (o === "auto" || o === "scroll" || o === "hidden") return true; } return false; };
   const name = (el) => el.tagName.toLowerCase() + (el.id ? "#" + el.id : "") + (typeof el.className === "string" && el.className.trim() ? "." + el.className.trim().split(/\s+/).slice(0, 2).join(".") : "");
   const offenders = [...document.body.querySelectorAll("*")].filter((el) => {
@@ -72,6 +72,9 @@ function measure() {
   return {
     overflowPx: Math.max(0, document.scrollingElement.scrollWidth - vw),
     offenders,
+    nestedOverflow: vw <= 1099 ? [...document.querySelectorAll(".tbl-wrap, .seg, .types, .card-h, .dlg-main")]
+      .filter(el => el.clientWidth && el.scrollWidth > el.clientWidth + 2)
+      .map(el => `${name(el)} +${el.scrollWidth - el.clientWidth}px`) : [],
     smallTapTargets: small.length,
     smallSample: small.slice(0, 5).map((el) => `${name(el)} ${Math.round(el.getBoundingClientRect().width)}x${Math.round(el.getBoundingClientRect().height)}`),
     bodyBg: getComputedStyle(document.body).backgroundColor,
@@ -98,8 +101,26 @@ async function checkModal(page, file) {
       fitsHeight: r.height <= innerHeight && r.top >= 0, // the dialog box; inner form may scroll
       submitVisibleWithoutScroll: !!s && s.top >= 0 && s.bottom <= innerHeight,
       oversizedCheckboxes: wide,
+      initialFocusOnInput: document.activeElement?.matches("input, select, textarea") ?? false,
+      innerOverflow: Math.max(0, (el.querySelector(".dlg-main")?.scrollWidth ?? 0) - (el.querySelector(".dlg-main")?.clientWidth ?? 0)),
     };
   });
+  const types = dialog.locator(".types .type");
+  if (await types.count()) {
+    info.typesStacked = await types.evaluateAll(buttons => innerWidth > 599 || buttons.every((button, index) => {
+      if (!index) return true;
+      const current = button.getBoundingClientRect(), previous = buttons[index - 1].getBoundingClientRect();
+      return current.top >= previous.bottom && Math.abs(current.left - previous.left) < 1;
+    }));
+    info.typeOverflows = [];
+    for (const type of await types.all()) {
+      await type.click();
+      const body = dialog.locator(".dlg-main");
+      const overflow = await body.evaluate(el => el.scrollWidth - el.clientWidth);
+      if (overflow > 2) info.typeOverflows.push(`${await type.innerText()}: ${overflow}px`);
+    }
+    await types.first().click();
+  }
   const submit = dialog.locator("button[type=submit], button.btn-primary, button.btn-p").first();
   info.submitReachable = (await submit.count()) ? await submit.scrollIntoViewIfNeeded({ timeout: 2000 }).then(() => submit.isVisible()).catch(() => false) : false;
   await page.screenshot({ path: file });
@@ -125,7 +146,7 @@ await probe.close();
 
 for (const theme of themes) {
   for (const [width, height] of WIDTHS) {
-    const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme === "dark" ? "dark" : "light", reducedMotion: "reduce" });
+    const context = await browser.newContext({ viewport: { width, height }, isMobile: width < 900, hasTouch: width < 900, colorScheme: theme === "dark" ? "dark" : "light", reducedMotion: "reduce" });
     for (const [index, def] of pages.entries()) {
       const page = await context.newPage();
       const errors = [];
@@ -160,6 +181,7 @@ const lines = report.map((r) => {
   const issues = [];
   if (r.failed) issues.push("FAILED " + r.failed);
   if (r.overflowPx) issues.push(`overflow ${r.overflowPx}px [${r.offenders.slice(0, 3).join("; ")}]`);
+  if (r.nestedOverflow?.length) issues.push(`nested overflow [${r.nestedOverflow.join("; ")}]`);
   if (r.consoleErrors.length) issues.push(`${r.consoleErrors.length} console/network errors`);
   if (r.width <= 834 && r.smallTapTargets) issues.push(`${r.smallTapTargets} tap targets <32px`);
   if (r.modal?.opened) {
@@ -167,6 +189,9 @@ const lines = report.map((r) => {
     if (!m.fitsWidth || !m.fitsHeight) issues.push(`modal does not fit (${m.fitsWidth ? "" : "width "}${m.fitsHeight ? "" : "height"})`);
     if (!m.submitVisibleWithoutScroll) issues.push(m.submitReachable ? "modal submit needs scrolling" : "modal submit unreachable");
     if (m.oversizedCheckboxes) issues.push(`${m.oversizedCheckboxes} oversized checkboxes`);
+    if (m.initialFocusOnInput) issues.push("modal focuses an input on open");
+    if (m.innerOverflow || m.typeOverflows?.length) issues.push(`modal inner horizontal overflow ${m.innerOverflow}px ${m.typeOverflows?.join(", ") || ""}`);
+    if (m.typesStacked === false) issues.push("phone transaction types are not stacked");
     if (!m.closesWithEscape) issues.push("modal ignores Escape");
   }
   return `${r.page.padEnd(10)} ${String(r.width).padStart(4)} ${r.theme.padEnd(7)} ${issues.join(" | ") || "ok"}`;
