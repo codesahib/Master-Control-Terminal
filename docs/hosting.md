@@ -15,6 +15,27 @@ The personal website remains an independent GitHub Pages project. This repositor
 
 Port 8081 was selected when an older test deployment occupied 8080. The test deployment has since been removed; the live tunnel continues to use 8081. Cloudflare handles HTTP-to-HTTPS and www-to-root redirects and bypasses caching on the private routes. The hosted API and gateway restart automatically with Docker. The original Dynadot nameservers were replaced with `thaddeus.ns.cloudflare.com` and `vera.ns.cloudflare.com` to activate Cloudflare DNS.
 
+### Restart the hosting laptop
+
+Buggi's Docker, containerd, Cloudflare Tunnel (`cloudflared`), and cron services are enabled at boot. Both hosted containers use `restart: unless-stopped`. After a normal shutdown and power-on, hosting resumes automatically once the laptop has an Internet connection. There is no need to log in to Ubuntu, start a terminal, or rebuild the images.
+
+If you intentionally stopped the containers, or they are missing after a restart, run the following on Buggi (or from an SSH session):
+
+```bash
+cd ~/Master-Control-Terminal
+docker compose -f docker-compose.hosted.yml up -d --no-build --wait
+```
+
+Check the server or troubleshoot a failed startup:
+
+```bash
+docker compose -f docker-compose.hosted.yml ps
+systemctl is-active docker cloudflared cron
+curl -I http://127.0.0.1:8081/
+```
+
+If the tunnel service alone needs restarting, use `sudo systemctl restart cloudflared`. The public site and owner login should be available again at `https://codesahib.com` and `https://codesahib.com/login`. The website synchronization job also resumes on boot.
+
 ## 1. Prepare the hosting laptop
 
 Install Git and Docker with Compose, then clone the repository recursively, or initialize the submodule in an existing checkout.
