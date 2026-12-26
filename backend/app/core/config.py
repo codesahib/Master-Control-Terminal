@@ -1,6 +1,7 @@
 import os
 from collections.abc import Iterable, Mapping
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -81,10 +82,15 @@ class Settings(BaseModel):
     api_token: str | None = load_api_token()
     cors_origins: list[str] = load_cors_origins()
     allowed_hosts: list[str] = load_allowed_hosts()
-    access_required: bool = os.getenv("CF_ACCESS_REQUIRED") == "1"
+    auth_mode: Literal["", "local", "cloudflare"] = os.getenv("TERMINAL_AUTH_MODE", "")
+    access_required: bool = os.getenv("CF_ACCESS_REQUIRED") == "1" or os.getenv("TERMINAL_AUTH_MODE") == "cloudflare"
     access_team_domain: str = os.getenv("CF_ACCESS_TEAM_DOMAIN", "")
     access_audience: str = os.getenv("CF_ACCESS_AUDIENCE", "")
     access_email: str = os.getenv("CF_ACCESS_EMAIL", "")
+    owner_email: str = os.getenv("OWNER_EMAIL", "")
+    owner_password_hash: str = os.getenv("OWNER_PASSWORD_HASH", "")
+    owner_session_secret: str = os.getenv("OWNER_SESSION_SECRET", "")
+    public_origin: str = os.getenv("TERMINAL_PUBLIC_ORIGIN", "https://codesahib.com")
 
 
 settings = Settings()

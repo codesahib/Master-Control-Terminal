@@ -41,7 +41,9 @@ export function More() {
         {import.meta.env.VITE_ACCESS_ENABLED === "true" && (
           <>
             <h2 className="sec-t">Session</h2>
-            <a className="list-row" href="/cdn-cgi/access/logout"><span className="grow">Sign out</span><Icon name="right" size={16} /></a>
+            <form method="post" action="/master-control-terminal/logout">
+              <button className="list-row row-btn" type="submit"><span className="grow">Sign out</span><Icon name="right" size={16} /></button>
+            </form>
           </>
         )}
       </section>
