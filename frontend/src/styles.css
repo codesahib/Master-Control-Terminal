@@ -1981,6 +1981,9 @@ a.list-row:hover,
   .htable {
     display: none;
   }
+  .transaction-table {
+    display: none;
+  }
   .hcards {
     display: flex;
     flex-direction: column;
@@ -2020,6 +2023,31 @@ a.list-row:hover,
     gap: 12px;
     padding: 0 12px 14px;
   }
+  .transaction-heading {
+    gap: 10px;
+    padding: 10px 12px;
+  }
+  .transaction-heading .act-i {
+    width: 34px;
+    height: 34px;
+  }
+  .transaction-heading .hold-n {
+    max-width: none;
+    overflow-wrap: anywhere;
+  }
+  .transaction-heading .hc-r {
+    flex: 0 1 auto;
+    max-width: 42%;
+    font-weight: 600;
+    text-align: right;
+  }
+  .transaction-details {
+    border-top: 1px solid var(--border);
+    padding-top: 12px;
+  }
+  .transaction-details dd { overflow-wrap: anywhere; }
+  .transaction-notes { grid-column: 1 / -1; }
+  .transaction-card-actions { justify-content: flex-end; }
   .det {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));

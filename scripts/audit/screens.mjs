@@ -72,7 +72,7 @@ function measure() {
   return {
     overflowPx: Math.max(0, document.scrollingElement.scrollWidth - vw),
     offenders,
-    nestedOverflow: vw <= 1099 ? [...document.querySelectorAll(".tbl-wrap, .seg, .types, .card-h, .dlg-main")]
+    nestedOverflow: vw <= 1099 ? [...document.querySelectorAll(".tbl-wrap, .seg, .types, .card-h, .dlg-main, .transaction-heading, .transaction-details")]
       .filter(el => el.clientWidth && el.scrollWidth > el.clientWidth + 2)
       .map(el => `${name(el)} +${el.scrollWidth - el.clientWidth}px`) : [],
     smallTapTargets: small.length,
@@ -130,6 +130,20 @@ async function checkModal(page, file) {
   return info;
 }
 
+async function checkActivityCards(page) {
+  const list = page.locator(".transaction-list").first();
+  if (!(await list.isVisible())) return null;
+  const heading = list.locator(".transaction-heading").first();
+  if (!(await heading.count())) return null;
+  const initiallyCollapsed = (await list.locator(".transaction-details").count()) === 0;
+  await heading.click();
+  const details = list.locator(".transaction-details").first();
+  const expands = await details.isVisible();
+  const overflow = expands ? await details.evaluate(el => Math.max(0, el.scrollWidth - el.clientWidth)) : 0;
+  await heading.click();
+  return { initiallyCollapsed, expands, collapses: (await list.locator(".transaction-details").count()) === 0, overflow };
+}
+
 const browser = await chromium.launch();
 const report = [];
 const probe = await browser.newPage();
@@ -160,6 +174,7 @@ for (const theme of themes) {
         await settle(page);
         if (theme !== "default") await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), theme);
         Object.assign(row, await page.evaluate(measure));
+        if (width <= 1099) row.activityCards = await checkActivityCards(page);
         const file = `${OUT}/${def.label}-${width}-${theme}.png`;
         await page.screenshot({ path: file, fullPage: true });
         row.screenshot = file;
@@ -182,6 +197,7 @@ const lines = report.map((r) => {
   if (r.failed) issues.push("FAILED " + r.failed);
   if (r.overflowPx) issues.push(`overflow ${r.overflowPx}px [${r.offenders.slice(0, 3).join("; ")}]`);
   if (r.nestedOverflow?.length) issues.push(`nested overflow [${r.nestedOverflow.join("; ")}]`);
+  if (r.activityCards && (!r.activityCards.initiallyCollapsed || !r.activityCards.expands || !r.activityCards.collapses || r.activityCards.overflow > 2)) issues.push("activity card expansion or width regression");
   if (r.consoleErrors.length) issues.push(`${r.consoleErrors.length} console/network errors`);
   if (r.width <= 834 && r.smallTapTargets) issues.push(`${r.smallTapTargets} tap targets <32px`);
   if (r.modal?.opened) {

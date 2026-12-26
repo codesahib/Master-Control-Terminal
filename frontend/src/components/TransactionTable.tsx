@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { money, shortDate, TYPE_LABELS } from "../lib/format";
 import type { ActivityRecord, TransactionType } from "../types";
 import { Icon } from "./Icon";
@@ -49,13 +49,14 @@ interface Props<T extends Row> {
 
 export function TransactionTable<T extends Row>({ title, rows, variant = "all", showAccount = true, controls, footer, emptyMessage, onEdit, onDelete }: Props<T>) {
   const isContributions = variant === "contributions";
+  const [expanded, setExpanded] = useState<number[]>([]);
   return (
     <section className="card s12">
       <div className="card-h">
         <h2 className="card-t">{title}</h2>
         {controls}
       </div>
-      <div className="tbl-wrap">
+      <div className="tbl-wrap transaction-table">
         <table className="tbl tbl-cards">
           <thead>
             <tr>
@@ -111,6 +112,45 @@ export function TransactionTable<T extends Row>({ title, rows, variant = "all", 
           </tbody>
         </table>
       </div>
+      <ul className="hcards transaction-list" aria-label={title}>
+        {rows.map((row) => {
+          const type = row.transaction_type || "contribution";
+          const tone = INFLOW.has(type) ? "pos" : OUTFLOW.has(type) ? "" : "dim";
+          const open = expanded.includes(row.id);
+          const platform = row.source_platform_name ? `${row.source_platform_name} to ${row.platform_name || "–"}` : row.platform_name || "–";
+          const description = `${TYPE_LABELS[type]}${row.symbol ? ` · ${row.symbol}` : ""}`;
+          return (
+            <li className={`hc${open ? " open" : ""}`} key={row.id}>
+              <button className="hc-h transaction-heading" type="button" aria-expanded={open} onClick={() => setExpanded(current => open ? current.filter(id => id !== row.id) : [...current, row.id])}>
+                <span className={`act-i t-${type}`}><Icon name={type} size={18} /></span>
+                <span className="hold-n">
+                  <b>{description}</b>
+                  <span className="muted">{shortDate(row.transaction_date)}{showAccount && row.account_name ? ` · ${row.account_name}` : ""}</span>
+                </span>
+                <span className={`hc-r num money ${tone}`}>{money(row.amount, row.currency)}</span>
+                <Icon name="chevron" size={16} className="chev" />
+              </button>
+              {open && (
+                <div className="hc-d transaction-details">
+                  <dl className="det">
+                    <div><dt>Platform</dt><dd>{platform}</dd></div>
+                    {!isContributions && <div><dt>Fees</dt><dd className="num money">{row.fees ? money(row.fees, row.fee_currency || row.currency) : "–"}</dd></div>}
+                    {(row.precise_category || row.broad_category) && <div><dt>Category</dt><dd>{row.precise_category || row.broad_category}</dd></div>}
+                    {row.notes && <div className="transaction-notes"><dt>Notes</dt><dd>{row.notes}</dd></div>}
+                  </dl>
+                  {(onEdit || onDelete) && (
+                    <div className="row transaction-card-actions">
+                      {onEdit && <button className="btn btn-s" type="button" onClick={() => onEdit(row)} aria-label={`Edit ${TYPE_LABELS[type]} on ${row.transaction_date}`}><Icon name="edit" size={16} />Edit</button>}
+                      {onDelete && <button className="btn btn-danger-g" type="button" onClick={() => onDelete(row)} aria-label={`Delete ${TYPE_LABELS[type]} on ${row.transaction_date}`}><Icon name="trash" size={16} />Delete</button>}
+                    </div>
+                  )}
+                </div>
+              )}
+            </li>
+          );
+        })}
+        {rows.length === 0 && <li className="empty">{emptyMessage || "No records match the current filters."}</li>}
+      </ul>
       {footer}
     </section>
   );
