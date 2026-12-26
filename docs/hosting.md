@@ -124,6 +124,8 @@ Continue making changes in the original `gursahibsingh` repository, commit and p
 powershell -NoProfile -File scripts/update-website.ps1
 ```
 
+On an Ubuntu or other Linux hosting laptop, run `bash scripts/update-website.sh` instead.
+
 The script fetches `origin/master`, checks out the latest website revision, and builds and replaces the running gateway only when the deployed website revision differs. A failed build leaves the previous gateway running and is retried on the next scheduled run. The script leaves the checked-out deployment submodule at the latest revision without committing or pushing changes to either project. The parent repository pins a reproducible initial website version; a newer deployment revision may appear as a modified submodule in Git status.
 
 For automatic updates, run the following in PowerShell from the terminal repo on the hosting laptop while signed in as the user running Docker Desktop. It registers a Windows Task Scheduler job every 15 minutes (with overlapping runs disabled).
@@ -138,6 +140,12 @@ Register-ScheduledTask -TaskName 'MasterTerminalWebsiteSync' -Action $action -Tr
 
 The hosting laptop must be awake with Docker running and able to reach GitHub. Website edits are reflected after the next successful scheduled run. GitHub Pages deployment continues to be managed in the original website repository.
 
+On Ubuntu, run `crontab -e` as the hosting user and add the following line (replace `/home/gursahib/Master-Control-Terminal` with the actual checkout path). The user must be able to run Docker without an interactive password.
+
+```cron
+*/15 * * * * /usr/bin/bash /home/gursahib/Master-Control-Terminal/scripts/update-website.sh >> "$HOME/master-terminal-website-sync.log" 2>&1
+```
+
 ## 6. Switch back to website-only hosting
 
 Restore the saved GitHub Pages DNS records and ensure the custom domain is configured in the original website repository. Check that GitHub Pages HTTPS works and disable the tunnel's published route for this hostname. The Cloudflare Access application can be disabled or removed when the terminal is no longer hosted.
@@ -150,3 +158,5 @@ docker compose -f docker-compose.hosted.yml down
 ```
 
 The personal site can be served directly by GitHub Pages again. No code migration is required.
+
+On Ubuntu, remove the website synchronization line from `crontab -e` instead of disabling the Windows scheduled task.
