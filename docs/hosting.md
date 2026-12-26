@@ -13,7 +13,7 @@ The personal website remains an independent GitHub Pages project. This repositor
 | Authentication | Local owner login at `/login` |
 | Website synchronization | User cron job every 15 minutes, logged to `~/master-terminal-website-sync.log` |
 
-Port 8081 is configured on Buggi because an older test deployment occupies 8080. Cloudflare handles HTTP-to-HTTPS and www-to-root redirects and bypasses caching on the private routes. The hosted API and gateway restart automatically with Docker. The original Dynadot nameservers were replaced with `thaddeus.ns.cloudflare.com` and `vera.ns.cloudflare.com` to activate Cloudflare DNS.
+Port 8081 was selected when an older test deployment occupied 8080. The test deployment has since been removed; the live tunnel continues to use 8081. Cloudflare handles HTTP-to-HTTPS and www-to-root redirects and bypasses caching on the private routes. The hosted API and gateway restart automatically with Docker. The original Dynadot nameservers were replaced with `thaddeus.ns.cloudflare.com` and `vera.ns.cloudflare.com` to activate Cloudflare DNS.
 
 ## 1. Prepare the hosting laptop
 
