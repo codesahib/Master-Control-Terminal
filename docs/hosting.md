@@ -12,7 +12,49 @@ cd Master-Control-Terminal
 # Existing checkout: git pull, then git submodule update --init --recursive
 ```
 
-Create `.env` from `.env.example` if it does not exist. Set your existing hosted database URL (prefer the Supabase session pooler if available). Do not run both terminal stacks against the database unnecessarily. The hosted stack does not run database migrations automatically; follow the existing backup and migration instructions if required.
+### Environment variables
+
+Create `.env` in the repository root from [`.env.hosted.example`](../.env.hosted.example). If `.env` already exists, add the required values to that file.
+
+```powershell
+if (-not (Test-Path .env)) { Copy-Item .env.hosted.example .env }
+notepad .env
+```
+
+The template includes every setting needed for the hosted deployment:
+
+| Variable | Required | Value / where to find it |
+| --- | --- | --- |
+| `DATABASE_URL` | If the pooler is blank | PostgreSQL connection URI from Supabase **Connect → Direct connection**. |
+| `DATABASE_POOLER_URL` | If the direct URL is blank | URI from Supabase **Connect → Session pooler** (port 5432). Recommended for an IPv4-only home network. Takes precedence when both URLs are set. |
+| `CF_ACCESS_TEAM_DOMAIN` | Yes | The Zero Trust team domain, including `https://`, e.g. `https://YOUR-TEAM.cloudflareaccess.com`. |
+| `CF_ACCESS_AUDIENCE` | Yes | The Application Audience (AUD) tag of the terminal Access application (see step 2). |
+| `CF_ACCESS_EMAIL` | Yes | Your own email address, matching the sole allowed email in Cloudflare Access. |
+| `HOSTED_PORT` | Optional | Defaults to `8080`. If changed, use the same port in your tunnel origin URL. |
+
+The website revision is managed automatically by the synchronization script. `API_TOKEN`, `CORS_ORIGINS`, `ALLOWED_HOSTS`, `API_PORT`, `WEB_PORT`, and `DB_PORT` are needed only for the separate development configuration or already configured internally by hosted Compose. The hosted deployment also sets `CF_ACCESS_REQUIRED=1` internally, so there is no authentication switch to set in `.env`. No Supabase anon key, service-role key, Cloudflare API token, or tunnel credential is required by the application. The existing Cloudflare connector manages its own credentials.
+
+### Obtain the database connection URL
+
+1. Sign in to the [Supabase dashboard](https://supabase.com/dashboard) and open the existing project containing your terminal data. To start with an empty database, create a new project on the free plan instead.
+2. Click **Connect** at the top of the project dashboard. Select **Session pooler** and copy the full PostgreSQL connection URI (port 5432).
+3. Replace the password placeholder with your project's database password. If the password contains reserved URL characters, percent-encode those characters (for example, `@` becomes `%40`, `#` becomes `%23`). Add `?sslmode=require` if the copied URI has no query string, or append `&sslmode=require` if it already has other query parameters and no SSL mode.
+4. Paste that complete URI into `DATABASE_POOLER_URL` in `.env`. You can leave `DATABASE_URL` blank, or use the direct connection URI from the same Connect dialog if the network supports direct connectivity.
+
+The following example shows the format only. Copy the actual username, project reference and pooler hostname from Supabase instead of using these illustrative placeholders.
+
+```dotenv
+DATABASE_URL=
+DATABASE_POOLER_URL=postgresql://postgres.PROJECT_REF:ENCODED_PASSWORD@POOLER_HOST:5432/postgres?sslmode=require
+CF_ACCESS_TEAM_DOMAIN=https://YOUR-TEAM.cloudflareaccess.com
+CF_ACCESS_AUDIENCE=YOUR-APPLICATION-AUD-TAG
+CF_ACCESS_EMAIL=YOUR-EMAIL-ADDRESS
+HOSTED_PORT=8080
+```
+
+If the current terminal installation already connects to Supabase, you can also securely copy the database connection values from its existing `.env` to the hosting laptop. Using the same database preserves your existing portfolio and transactions. Avoid resetting a forgotten database password unless necessary, because a reset requires updating every existing connection.
+
+Keep the actual `.env` private. It is excluded from Git and the frontend Docker build. Only the example files are committed. See [Supabase's connection guide](https://supabase.com/docs/guides/database/connecting-to-postgres) for direct and session pooler options.
 
 ## 2. Create the Cloudflare Access application
 
@@ -23,7 +65,7 @@ In your Cloudflare Zero Trust dashboard, create **one** self-hosted Access appli
 
 Use an Allow policy containing only your actual email address. Enable one-time PIN authentication or your preferred identity provider. Copy the application AUD tag from its settings and your team domain from Zero Trust settings. The root website and blog remain public. `/login` redirects to the protected application URL, which triggers the Cloudflare login page.
 
-Add these settings to `.env`:
+In the Access application's **Additional settings**, copy its **Application Audience (AUD) Tag**. In Zero Trust settings, find your team domain. Enter the values in the `.env` created in step 1:
 
 ```dotenv
 HOSTED_PORT=8080
@@ -35,6 +77,27 @@ CF_ACCESS_EMAIL=YOUR-EMAIL-ADDRESS
 The API verifies Cloudflare's JWT signature, audience, issuer, expiry and email. Nginx checks authentication before serving terminal files, and the API also verifies authentication on its own endpoints. The browser bundle contains no API token. Direct requests to the origin without a valid assertion fail closed.
 
 ## 3. Start the combined deployment
+
+First validate the Compose configuration without printing credentials:
+
+```powershell
+docker compose -f docker-compose.hosted.yml config --quiet
+```
+
+Then check the database migration status from a one-off API container:
+
+```powershell
+docker compose -f docker-compose.hosted.yml run --rm --build api alembic current
+docker compose -f docker-compose.hosted.yml run --rm api alembic heads
+```
+
+If the database is brand new, or it is behind the repository's migration head, apply the migrations before starting the server. Back up an existing database first. A new database starts empty; if you intend to preserve existing financial data, use your existing project's connection string or restore a backup.
+
+```powershell
+docker compose -f docker-compose.hosted.yml run --rm api alembic upgrade head
+```
+
+Start the deployment:
 
 ```powershell
 docker compose -f docker-compose.hosted.yml up -d --build

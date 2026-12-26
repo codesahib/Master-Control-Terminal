@@ -12,7 +12,7 @@ Personal finance console for RRSP, TFSA and FHSA accounts. FastAPI + SQLAlchemy 
 
 ## Run with Docker
 
-To host the personal website and authenticated terminal on the same domain, follow [the combined hosting guide](docs/hosting.md). The existing local development commands are below.
+To host the personal website and authenticated terminal on the same domain, follow [the combined hosting guide](docs/hosting.md), which explains every required environment variable and where to get the Supabase and Cloudflare values. Start with [`.env.hosted.example`](.env.hosted.example) on the hosting laptop. The existing local development commands are below.
 Create `.env` from `.env.example`.
 
 | Variable | Purpose |
