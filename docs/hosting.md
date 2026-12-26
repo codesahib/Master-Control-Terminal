@@ -36,6 +36,10 @@ curl -I http://127.0.0.1:8081/
 
 If the tunnel service alone needs restarting, use `sudo systemctl restart cloudflared`. The public site and owner login should be available again at `https://codesahib.com` and `https://codesahib.com/login`. The website synchronization job also resumes on boot.
 
+### Keep hosting with the lid closed
+
+Buggi is configured to ignore lid-close events on AC power, battery, and while docked. The Cinnamon desktop `lid-close-ac-action` and `lid-close-battery-action` settings are both `nothing`; both automatic idle sleep timeouts are `0`. The system-wide `/etc/systemd/logind.conf.d/90-master-terminal-lid.conf` sets `HandleLidSwitch`, `HandleLidSwitchExternalPower`, and `HandleLidSwitchDocked` to `ignore`, including after a reboot before desktop login. Keep the laptop powered, ventilated and connected to the Internet while it is hosting.
+
 ## 1. Prepare the hosting laptop
 
 Install Git and Docker with Compose, then clone the repository recursively, or initialize the submodule in an existing checkout.
