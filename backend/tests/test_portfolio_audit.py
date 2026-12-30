@@ -220,7 +220,7 @@ def test_overview_totals_and_snapshot_history():
 
         client = _client(db)
         history = client.get("/portfolio/history", headers={"X-Requested-With": "master-terminal"}).json()
-        assert history == [{"date": str(market_date()), "book_value": 1180, "market_value": 1360, "currency": "CAD"}]
+        assert history == [{"date": str(market_date()), "book_value": 1180, "market_value": 1360, "net_contributions": 1180, "currency": "CAD"}]
 
 
 def test_overview_income_uses_calendar_year_and_counts_recorded_income_once(monkeypatch):

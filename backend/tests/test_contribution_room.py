@@ -5,10 +5,12 @@ from sqlalchemy.orm import sessionmaker
 
 from app.db.session import Base
 from app.models.models import Account, ContributionLimit, Transaction, TransactionType
+from app.services import finance
 from app.services.finance import get_all_contribution_room, get_contribution_room, list_contribution_limits, list_contributions
 
 
-def test_contribution_room_calculation():
+def test_contribution_room_calculation(monkeypatch):
+    monkeypatch.setattr(finance, "market_date", lambda: date(2026, 6, 1))
     engine = create_engine("sqlite:///:memory:", future=True)
     Session = sessionmaker(bind=engine, future=True)
     Base.metadata.create_all(engine)

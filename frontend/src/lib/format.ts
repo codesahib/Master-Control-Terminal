@@ -85,6 +85,7 @@ export const STATUS_LABELS: Record<string, { label: string; tone: string }> = {
   stale: { label: "Stale", tone: "warn" },
   missing: { label: "No price", tone: "neg" },
   missing_quantity: { label: "Needs value", tone: "warn" },
+  at_cost: { label: "Money in", tone: "n" },
   currency_mismatch: { label: "Currency mismatch", tone: "neg" },
   cash: { label: "Cash", tone: "n" },
   mixed: { label: "Mixed", tone: "info" },

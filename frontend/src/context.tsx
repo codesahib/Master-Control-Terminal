@@ -11,6 +11,7 @@ export type ModalState =
   | { kind: "transaction"; transaction?: AccountTransaction; account?: string; type?: AccountTransactionType }
   | { kind: "valuation"; row: PortfolioPLRow }
   | { kind: "gic"; row: PortfolioPLRow }
+  | { kind: "deposit"; row: PortfolioPLRow }
   | { kind: "new"; account?: string }
   | null;
 

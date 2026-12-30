@@ -23,6 +23,7 @@ from app.schemas.schemas import (
     ContributionRoomRead,
     DistributionPoint,
     GicMaturityCreate,
+    HoldingDepositCreate,
     HoldingRead,
     MarketPriceRefreshResult,
     ManualValuationUpsert,
@@ -34,6 +35,7 @@ from app.services.finance import (
     BACKUP_FORMAT,
     BACKUP_FORMAT_VERSION,
     ConflictError,
+    add_money_to_holding,
     create_account_transaction,
     create_contribution,
     delete_transaction,
@@ -210,6 +212,11 @@ def create_account_transaction_endpoint(payload: AccountTransactionCreate, db: S
 @router.post("/gic-maturities", response_model=list[AccountTransactionRead])
 def mature_gic_endpoint(payload: GicMaturityCreate, db: Session = Depends(get_db)):
     return [transaction_read(db, txn) for txn in _run(db, mature_gic, payload)]
+
+
+@router.post("/holding-deposits", response_model=list[AccountTransactionRead])
+def add_money_to_holding_endpoint(payload: HoldingDepositCreate, db: Session = Depends(get_db)):
+    return [transaction_read(db, txn) for txn in _run(db, add_money_to_holding, payload)]
 
 
 @router.put("/account-transactions/{transaction_id}", response_model=AccountTransactionRead)

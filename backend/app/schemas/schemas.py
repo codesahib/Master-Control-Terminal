@@ -143,6 +143,14 @@ class GicMaturityCreate(BaseModel):
     reinvest: bool = True
 
 
+class HoldingDepositCreate(BaseModel):
+    transaction_date: date
+    account_name: AccountName
+    platform_name: PlatformName
+    instrument_id: int = Field(gt=0)
+    amount: float = Field(gt=0)
+
+
 class TransactionRead(BaseModel):
     id: int
     transaction_type: TransactionType

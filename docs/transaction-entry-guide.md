@@ -225,18 +225,16 @@ Use `Investment Buy`.
 | Quantity | Blank |
 | Category | Your chosen category |
 
-Regular value update:
+After that, use two buttons on the `Holdings` page:
 
-1. Go to `Current Holdings P/L`.
-2. Find `WS-income portfolio`.
-3. Click `Update value`.
-4. Enter current managed portfolio value and updated date.
+- `Add money`: enter the amount and the date. The app saves the contribution and the buy for you, and the current value goes up by that amount. It uses contribution room.
+- `Update value`: enter what the holding is worth now.
 
 Result:
 
-- Book stays principal invested.
-- Market value is manual.
-- P/L updates from manual value.
+- Book is the money you put in.
+- P/L is the current value minus the money you put in.
+- A past year with no saved value shows the money you had put in by then.
 
 ## Sells
 
@@ -254,6 +252,7 @@ Result:
 
 - Cash is added in the holding currency.
 - Book value is reduced.
+- For a holding without quantity, use `Update value` first. The app removes the share of the book value that you sold, and it needs the value just before the sale to know that share.
 
 ## Quantity Adjustments
 

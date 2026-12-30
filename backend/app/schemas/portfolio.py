@@ -65,6 +65,8 @@ class PortfolioHistoryPoint(BaseModel):
     date: dt.date
     book_value: float
     market_value: float
+    # Deposits minus withdrawals so far. Value change minus this change is the investment gain.
+    net_contributions: float
     currency: str
 
 

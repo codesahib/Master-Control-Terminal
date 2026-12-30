@@ -62,9 +62,10 @@ Tables that exist only in the database (not in the app models) are ignored by `a
 - Contributions: `GET/POST /contributions`, `PUT/DELETE /contributions/{id}`, `GET /available-contributions`
 - Account transactions: `GET/POST /account-transactions`, `PUT/DELETE /account-transactions/{id}`, `GET /transactions` (all activity; `page_size` 1-100)
 - Room: `GET /limits/{year}`, `GET /limits`, `GET /contribution-limits`, `PUT /contribution-limits/{account}/{tax_year}`
+- Holdings valued by hand: `POST /manual-valuations` (current value), `POST /holding-deposits` (new money: saves the contribution and the buy together)
 - Portfolio: `GET /holdings`, `GET /portfolio/pl` (`sort_by`), `GET /portfolio/summary`, `GET /portfolio/overview`, `GET /portfolio/health`, `GET /portfolio/history`
 - Analytics: `GET /analytics/distribution`, `GET /analytics/timeseries` (CAD)
-- Prices and values: `POST /market-prices/refresh` (also stores USD/CAD and today's portfolio snapshot), `POST /manual-valuations`
+- Prices: `POST /market-prices/refresh` (also stores USD/CAD and today's portfolio snapshot)
 - Backup: `GET /export`, `POST /import-backup`
 
 ## Tests and audits

@@ -1,4 +1,5 @@
 import { AccountTransactionModal } from "./components/AccountTransactionModal";
+import { AddMoneyModal } from "./components/AddMoneyModal";
 import { ContributionModal } from "./components/ContributionModal";
 import { ConfirmDialog, Dialog } from "./components/Dialog";
 import { GicMaturityModal } from "./components/GicMaturityModal";
@@ -53,6 +54,8 @@ function ModalHost() {
       return <ManualValuationModal row={modal.row} onClose={closeModal} onSaved={refresh} />;
     case "gic":
       return <GicMaturityModal row={modal.row} onClose={closeModal} onSaved={refresh} />;
+    case "deposit":
+      return <AddMoneyModal row={modal.row} onClose={closeModal} onSaved={refresh} />;
     case "new":
       return (
         <Dialog title="Add" size="sm" onClose={closeModal}>

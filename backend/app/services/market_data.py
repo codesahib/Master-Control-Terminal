@@ -1,4 +1,4 @@
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from functools import lru_cache
 from math import isfinite
 from typing import Any
@@ -6,7 +6,7 @@ from typing import Any
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.core.time import market_date, market_day_start, utcnow
+from app.core.time import MARKET_TZ, market_date, market_day_start, utcnow
 from app.models.models import Category, Instrument, MarketPrice, Transaction
 
 PROVIDER = "yfinance"
@@ -16,6 +16,8 @@ FX_ASSET_TYPE = "fx"
 # Fixed-principal instrument: never priced, valued at book value (see portfolio._portfolio_pl_rows).
 GIC_ASSET_TYPE = "gic"
 PRICE_TIMEOUT_SECONDS = 10
+# Longest wait between two closes that still counts as current (long weekends, holidays).
+MAX_CLOSE_GAP = timedelta(days=7)
 
 
 class PriceHistoryUnavailable(Exception):
@@ -203,19 +205,22 @@ def serialize_instrument(instrument: Instrument, category: Category | None = Non
     }
 
 
-def latest_price_subquery():
-    return (
-        select(
-            MarketPrice.instrument_id,
-            func.max(MarketPrice.priced_at).label("priced_at"),
-        )
-        .group_by(MarketPrice.instrument_id)
-        .subquery()
-    )
+def _end_of(day: date) -> datetime:
+    return market_day_start(day + timedelta(days=1))
 
 
-def latest_prices(db: Session) -> dict[int, MarketPrice]:
-    latest = latest_price_subquery()
+def latest_price_subquery(as_of: date | None = None):
+    query = select(
+        MarketPrice.instrument_id,
+        func.max(MarketPrice.priced_at).label("priced_at"),
+    ).group_by(MarketPrice.instrument_id)
+    if as_of:
+        query = query.where(MarketPrice.priced_at < _end_of(as_of))
+    return query.subquery()
+
+
+def latest_prices(db: Session, as_of: date | None = None) -> dict[int, MarketPrice]:
+    latest = latest_price_subquery(as_of)
     rows = db.scalars(
         select(MarketPrice)
         .join(
@@ -244,16 +249,56 @@ def ensure_fx_instrument(db: Session) -> Instrument:
     return instrument
 
 
-def latest_fx_rate(db: Session) -> float | None:
-    """CAD per USD from the last price refresh. None until prices are refreshed once."""
-    price = db.scalar(
+def latest_fx_rate(db: Session, as_of: date | None = None) -> float | None:
+    """CAD per USD from the last price refresh (up to `as_of`). None until prices are refreshed once."""
+    query = (
         select(MarketPrice.price)
         .join(Instrument, Instrument.id == MarketPrice.instrument_id)
         .where(Instrument.symbol == FX_SYMBOL)
         .order_by(MarketPrice.priced_at.desc())
         .limit(1)
     )
+    if as_of:
+        query = query.where(MarketPrice.priced_at < _end_of(as_of))
+    price = db.scalar(query)
     return float(price) if price else None
+
+
+def prices_on(db: Session, day: date) -> tuple[dict[int, MarketPrice], float | None]:
+    """Prices per instrument and CAD per USD on a past day. Never falls forward to a later price.
+
+    Yahoo's close for that day wins; prices stored on or before it fill in when Yahoo has none.
+    """
+    prices = latest_prices(db, day)
+    traded = select(Transaction.instrument_id).where(
+        Transaction.instrument_id.is_not(None), Transaction.quantity.is_not(None), Transaction.transaction_date <= day
+    )
+    # Without a currency the listing was never resolved, so its symbol could name another exchange's share.
+    instruments = db.scalars(
+        select(Instrument).where(
+            Instrument.id.in_(traded),
+            Instrument.provider == PROVIDER,
+            Instrument.provider_symbol.is_not(None),
+            Instrument.currency.is_not(None),
+        )
+    ).all()
+    symbols = tuple(sorted({instrument.provider_symbol for instrument in instruments} | {FX_PROVIDER_SYMBOL}))
+    try:
+        closes = _download_closes_on(symbols, day, int(utcnow().timestamp()) // 900)
+    except PriceHistoryUnavailable:
+        closes = {}
+    for instrument in instruments:
+        if instrument.provider_symbol in closes:
+            closed_on, price = closes[instrument.provider_symbol]
+            prices[instrument.id] = MarketPrice(  # not added to the session: display only
+                instrument_id=instrument.id,
+                price=price,
+                currency=instrument.currency,
+                provider=PROVIDER,
+                priced_at=datetime.combine(closed_on, time(16), tzinfo=MARKET_TZ),
+            )
+    fx_rate = closes[FX_PROVIDER_SYMBOL][1] if FX_PROVIDER_SYMBOL in closes else latest_fx_rate(db, day)
+    return prices, fx_rate
 
 
 def refresh_market_prices(db: Session) -> list[dict[str, Any]]:
@@ -385,6 +430,61 @@ def fetch_adjusted_history(
     symbols: tuple[str, ...], start: date, end: date,
 ) -> dict[str, dict[date, float]]:
     return _download_adjusted_history(symbols, start, end, int(utcnow().timestamp()) // 900)
+
+
+@lru_cache(maxsize=16)
+def _download_closes_on(symbols: tuple[str, ...], day: date, cache_window: int) -> dict[str, tuple[date, float]]:
+    result = _closes_on(symbols, day)
+    missing = tuple(symbol for symbol in symbols if symbol not in result)
+    if result and missing:
+        # One symbol can fail alone, for example when two downloads lock yfinance's own cache file.
+        result |= _closes_on(missing, day)
+    if not result:
+        raise PriceHistoryUnavailable
+    return result
+
+
+def _closes_on(symbols: tuple[str, ...], day: date) -> dict[str, tuple[date, float]]:
+    """(date, close) per symbol for the last trading day up to `day`, at the price it traded at then."""
+    try:
+        data = _yf().download(
+            list(symbols),
+            start=(day - MAX_CLOSE_GAP).isoformat(),
+            end=(market_date() + timedelta(days=1)).isoformat(),
+            interval="1d",
+            auto_adjust=False,
+            actions=True,
+            ignore_tz=True,
+            progress=False,
+            threads=True,
+            timeout=PRICE_TIMEOUT_SECONDS,
+            multi_level_index=True,
+        )
+        closes = data["Close"]
+    except Exception:
+        return {}
+    splits = data["Stock Splits"] if "Stock Splits" in data.columns.get_level_values(0) else {}
+
+    result = {}
+    for symbol in symbols:
+        if symbol not in closes:
+            continue
+        past = {
+            timestamp.date(): float(price)
+            for timestamp, price in closes[symbol].dropna().items()
+            if timestamp.date() <= day and isfinite(price) and price > 0
+        }
+        if not past:
+            continue
+        closed_on = max(past)
+        price = past[closed_on]
+        # Yahoo restates old closes for later splits; the units held on `day` were counted before those splits.
+        if symbol in splits:
+            for timestamp, ratio in splits[symbol].dropna().items():
+                if timestamp.date() > day and ratio > 0:
+                    price *= float(ratio)
+        result[symbol] = (closed_on, price)
+    return result
 
 
 @lru_cache(maxsize=16)

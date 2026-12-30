@@ -3,7 +3,7 @@ from datetime import date, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, aliased
 
-from app.core.time import as_utc, market_date, utcnow
+from app.core.time import as_utc, market_date, market_day_start, utcnow
 from app.models.models import (
     Account,
     Category,
@@ -15,9 +15,11 @@ from app.models.models import (
     Transaction,
     TransactionType,
 )
-from app.services.market_data import GIC_ASSET_TYPE, latest_fx_rate, latest_prices
+from app.services.market_data import GIC_ASSET_TYPE, MAX_CLOSE_GAP, latest_fx_rate, latest_prices, prices_on
 
 PRICED_STATUSES = {"ok", "stale"}
+# A past year with no saved value: shown at the money put in, and left out of gains.
+AT_COST = "at_cost"
 QUANTITY_EPSILON = 1e-8
 TIMESERIES_FIELDS = {
     TransactionType.contribution: ("contributions", 1),
@@ -33,10 +35,23 @@ def portfolio_summary(db: Session, year=None):
     return _summary(_portfolio_pl_rows(db, year=year), _account_names(db))
 
 
+def _past_year_end(year: int | None) -> date | None:
+    return date(year, 12, 31) if year is not None and year < market_date().year else None
+
+
+def _market(db: Session, year: int | None):
+    """(prices, USD/CAD, stale cutoff) for a view: now, or December 31 for a past year."""
+    year_end = _past_year_end(year)
+    if year_end:
+        return *prices_on(db, year_end), market_day_start(year_end - MAX_CLOSE_GAP)
+    return latest_prices(db), latest_fx_rate(db), utcnow() - timedelta(hours=24)
+
+
 def portfolio_overview(db: Session, year=None, category_level: str = "precise", currency: str = "CAD"):
-    usd_cad_rate = latest_fx_rate(db)
+    market = _market(db, year)
+    usd_cad_rate = market[1]
     reporting = _effective_currency(currency, usd_cad_rate)
-    rows = _portfolio_pl_rows(db, year=year, currency=currency)
+    rows = _portfolio_pl_rows(db, year=year, currency=currency, market=market)
     summary = _summary(rows, _account_names(db))
     converted = [row for row in rows if row["book_value_reporting"] is not None]
     priced = [row for row in converted if row["record_type"] != "cash" and row["price_status"] in PRICED_STATUSES]
@@ -92,8 +107,7 @@ def _holding_insights(rows: list[dict]):
 
 
 def _income_insights(db: Session, year: int | None, reporting: str, usd_cad_rate: float | None):
-    today = market_date()
-    end = date(year, 12, 31) if year is not None and year < today.year else today
+    end = _past_year_end(year) or market_date()
     query = (
         select(Transaction.currency, func.sum(Transaction.amount))
         .where(Transaction.transaction_type == TransactionType.dividend_interest, Transaction.transaction_date <= end)
@@ -116,27 +130,117 @@ def portfolio_health(db: Session, year=None):
 def portfolio_history(db: Session, days: int = 365, currency: str = "CAD"):
     usd_cad_rate = latest_fx_rate(db)
     reporting = _effective_currency(currency, usd_cad_rate)
-    since = market_date() - timedelta(days=days)
-    rows = db.execute(
-        select(PortfolioSnapshot.snapshot_date, func.sum(PortfolioSnapshot.book_value), func.sum(PortfolioSnapshot.market_value))
-        .where(PortfolioSnapshot.snapshot_date >= since)
-        .group_by(PortfolioSnapshot.snapshot_date)
-        .order_by(PortfolioSnapshot.snapshot_date)
-    ).all()
+    today = market_date()
+    points = [
+        (day, float(book or 0), float(market or 0), as_utc(saved_at))
+        for day, book, market, saved_at in db.execute(
+            select(
+                PortfolioSnapshot.snapshot_date,
+                func.sum(PortfolioSnapshot.book_value),
+                func.sum(PortfolioSnapshot.market_value),
+                func.max(PortfolioSnapshot.created_at),
+            )
+            .where(PortfolioSnapshot.snapshot_date >= today - timedelta(days=days), PortfolioSnapshot.snapshot_date < today)
+            .group_by(PortfolioSnapshot.snapshot_date)
+            .order_by(PortfolioSnapshot.snapshot_date)
+        )
+    ]
+    if db.scalar(select(PortfolioSnapshot.id).limit(1)):
+        # Today is worked out live, so the last point always matches the headline value.
+        totals = _account_totals(db).values()
+        points.append((today, sum(book for book, _ in totals), sum(market for _, market in totals), utcnow()))
+    flows = _external_flows(db, usd_cad_rate)
     return [
         {
             "date": day,
-            "book_value": _convert(book or 0, "CAD", reporting, usd_cad_rate),
-            "market_value": _convert(market or 0, "CAD", reporting, usd_cad_rate),
+            "book_value": _convert(book, "CAD", reporting, usd_cad_rate),
+            "market_value": _convert(market, "CAD", reporting, usd_cad_rate),
+            # Only what the saved value could include: dated by that day and already entered when it was saved.
+            "net_contributions": _convert(
+                sum(amount for flow_day, entered_at, amount in flows if flow_day <= day and entered_at <= saved_at),
+                "CAD", reporting, usd_cad_rate,
+            ),
             "currency": reporting,
         }
-        for day, book, market in rows
+        for day, book, market, saved_at in points
     ]
 
 
-def record_portfolio_snapshots(db: Session) -> None:
-    """Upsert today's (Toronto day) CAD book/market totals per account. Called after every price refresh."""
-    today = market_date()
+def _external_flows(db: Session, usd_cad_rate: float | None):
+    """(date, entered at, CAD amount) for money that came into or left the portfolio."""
+    flows = []
+
+    def add(day, txn, value):
+        # ponytail: USD flows use the latest rate, like the rest of the history; store FX per day if exact returns matter.
+        converted = _convert(value, txn.currency or "CAD", "CAD", usd_cad_rate)
+        if converted is not None:
+            flows.append((day, as_utc(txn.created_at), converted))
+
+    opened = set()
+    for txn in db.scalars(
+        select(Transaction)
+        .where(Transaction.transaction_type.in_(
+            [TransactionType.contribution, TransactionType.withdrawal, TransactionType.opening_position]
+        ))
+        .order_by(Transaction.transaction_date, Transaction.id)
+    ):
+        amount = float(txn.amount)
+        if txn.transaction_type == TransactionType.contribution:
+            add(txn.transaction_date, txn, amount)
+        elif txn.transaction_type == TransactionType.withdrawal:
+            add(txn.transaction_date, txn, -amount)
+        else:
+            add(txn.transaction_date, txn, amount - float(txn.source_amount or 0))  # the rest was already recorded as cash
+            position = (txn.account_id, txn.platform_id, txn.instrument_id)
+            if position not in opened:
+                opened.add(position)
+                add(txn.transaction_date, txn, _gain_before_tracking(db, txn))
+    return flows
+
+
+def _gain_before_tracking(db: Session, opening: Transaction) -> float:
+    """What an existing investment had already gained by its first manual value (0 without one).
+
+    It arrived with that gain, so the portfolio did not earn it while the app was watching. It counts from the
+    opening date: the first value kept can be later than the first one entered, because old values used to be replaced.
+    """
+    first = db.scalars(
+        select(HoldingSnapshot)
+        .where(
+            HoldingSnapshot.record_type == "holding",
+            HoldingSnapshot.account_id == opening.account_id,
+            HoldingSnapshot.instrument_id == opening.instrument_id,
+            (HoldingSnapshot.platform_id == opening.platform_id) | HoldingSnapshot.platform_id.is_(None),
+            HoldingSnapshot.snapshot_date >= opening.transaction_date,
+        )
+        .order_by(HoldingSnapshot.snapshot_date, HoldingSnapshot.id)
+        .limit(1)
+    ).first()
+    if not first:
+        return 0.0
+    # Until that value the holding counted at book: the opening plus any trades so far.
+    trades = [
+        (txn.transaction_date, txn.transaction_type == TransactionType.investment_sell, float(txn.amount), float(txn.fees or 0))
+        for txn in db.scalars(
+            select(Transaction)
+            .where(
+                Transaction.account_id == opening.account_id,
+                Transaction.platform_id == opening.platform_id,
+                Transaction.instrument_id == opening.instrument_id,
+                Transaction.transaction_type.in_(
+                    [TransactionType.opening_position, TransactionType.investment_buy, TransactionType.investment_sell]
+                ),
+                Transaction.transaction_date <= first.snapshot_date,
+            )
+            .order_by(Transaction.transaction_date, Transaction.id)
+        )
+    ]
+    book, _ = _replay_without_units(trades, [])
+    return float(first.market_value) - book
+
+
+def _account_totals(db: Session) -> dict[int, list[float]]:
+    """Current CAD [book, market] per account."""
     totals = {}
     for row in _portfolio_pl_rows(db):
         if row["book_value_reporting"] is None:
@@ -144,7 +248,13 @@ def record_portfolio_snapshots(db: Session) -> None:
         account_totals = totals.setdefault(row["account_id"], [0.0, 0.0])
         account_totals[0] += row["book_value_reporting"]
         account_totals[1] += _reporting_value(row)
-    for account_id, (book_value, market_value) in totals.items():
+    return totals
+
+
+def record_portfolio_snapshots(db: Session) -> None:
+    """Upsert today's (Toronto day) CAD book/market totals per account. Called after every price refresh."""
+    today = market_date()
+    for account_id, (book_value, market_value) in _account_totals(db).items():
         snapshot = db.scalar(
             select(PortfolioSnapshot).where(PortfolioSnapshot.snapshot_date == today, PortfolioSnapshot.account_id == account_id)
         )
@@ -153,6 +263,7 @@ def record_portfolio_snapshots(db: Session) -> None:
             db.add(snapshot)
         snapshot.book_value = round(book_value, 2)
         snapshot.market_value = round(market_value, 2)
+        snapshot.created_at = utcnow()  # a later refresh that day also sees later entries
     db.commit()
 
 
@@ -177,7 +288,12 @@ def _summary(rows: list[dict], account_names: list[str]):
             "plReporting": 0.0,
         }
         for row in rows:
-            if row["account_name"] != account_name or row["price_status"] not in PRICED_STATUSES:
+            if row["account_name"] != account_name:
+                continue
+            if row["price_status"] == AT_COST:
+                totals["market"] += float(row["market_value"])
+                totals["marketReporting"] += float(row["market_value_reporting"] or 0)
+            if row["price_status"] not in PRICED_STATUSES:
                 continue
             totals["book"] += float(row["book_value"])
             totals["market"] += float(row.get("market_value") or 0)
@@ -260,8 +376,7 @@ def sort_pl_rows(rows: list[dict], sort_by: str = "symbol", sort_direction: str 
 
 
 def list_holdings(db: Session, account=None, year=None):
-    today = market_date()
-    as_of_date = today if year is None or year >= today.year else date(year, 12, 31)
+    as_of_date = _past_year_end(year) or market_date()
     source_platform = aliased(Platform)
     q = (
         select(
@@ -370,8 +485,14 @@ def list_holdings(db: Session, account=None, year=None):
                 "quantity": 0.0,
                 "book_value": 0.0,
                 "has_quantity": False,
+                "trades_without_units": [],
+                "units_adjusted": False,
             },
         )
+        if txn.quantity is None and (amount or fees) and txn.transaction_type != TransactionType.quantity_adjustment:
+            position["trades_without_units"].append(
+                (txn.transaction_date, txn.transaction_type == TransactionType.investment_sell, amount, fees)
+            )
         if category:
             position["category_id"] = category.id
             position["broad_category"] = category.broad
@@ -386,6 +507,7 @@ def list_holdings(db: Session, account=None, year=None):
             continue
 
         if txn.transaction_type == TransactionType.quantity_adjustment:
+            position["units_adjusted"] = True
             if txn.quantity is not None:
                 position["quantity"] = round(position["quantity"] + txn.quantity, 8)
                 position["has_quantity"] = True
@@ -399,6 +521,7 @@ def list_holdings(db: Session, account=None, year=None):
         else:
             position["book_value"] -= amount
 
+    manual_values = _manual_values(db, as_of_date)
     holdings = []
     for (account_id, platform_id, currency), row in cash.items():
         book_value = round(row["book_value"], 2)
@@ -418,12 +541,23 @@ def list_holdings(db: Session, account=None, year=None):
                     "precise_category": "Cash",
                     "record_type": "cash",
                     "quantity": None,
+                    "manual_valuation_date": None,
                     "book_value": book_value,
                     "currency": row["currency"],
                 }
             )
     for (account_id, platform_id, instrument_id, currency), row in positions.items():
         quantity = row["quantity"] if abs(row["quantity"]) >= QUANTITY_EPSILON else 0.0
+        manual_value = manual_date = None
+        if not row["has_quantity"]:
+            # A GIC is worth its principal, so old manual values never change its book value.
+            valuations = [] if row["asset_type"] == GIC_ASSET_TYPE else (
+                manual_values.get((account_id, platform_id, instrument_id, row["category_id"]))
+                or manual_values.get((account_id, None, instrument_id, row["category_id"]))
+                or []
+            )
+            row["book_value"], manual_value = _replay_without_units(row["trades_without_units"], valuations)
+            manual_date = valuations[-1][0] if valuations else None
         if quantity or abs(row["book_value"]) >= 0.005:
             holdings.append(
                 {
@@ -443,6 +577,10 @@ def list_holdings(db: Session, account=None, year=None):
                     "precise_category": row["precise_category"],
                     "record_type": "holding",
                     "quantity": quantity if row["has_quantity"] else None,
+                    # An "Adjust units" entry may have filled in the missing units, so trust the count then.
+                    "units_incomplete": row["has_quantity"] and not row["units_adjusted"] and any(amount for _, _, amount, _ in row["trades_without_units"]),
+                    "manual_value": manual_value,
+                    "manual_valuation_date": manual_date,
                     "book_value": row["book_value"],
                     "currency": row["currency"],
                 }
@@ -451,6 +589,29 @@ def list_holdings(db: Session, account=None, year=None):
         holdings,
         key=lambda row: (row["account_name"], row["record_type"], row["symbol"], row["currency"], row.get("platform_name") or ""),
     )
+
+
+def _replay_without_units(trades, valuations) -> tuple[float, float | None]:
+    """Book value and current value of a holding with no unit count.
+
+    A manual value replaces the running value; later buys add to it and later sales take away from it.
+    A sale removes the share of the book that it sold: proceeds over the value held just before. With no manual
+    value yet, the book is the best guess of that value, and a sale for more than it closes the holding.
+    A value entered on the day of a trade is taken to include that trade.
+    """
+    book, value = 0.0, None
+    pending = list(valuations)
+    for day, is_sale, amount, fees in trades:
+        while pending and pending[0][0] < day:
+            value = pending.pop(0)[1]
+        if is_sale:
+            worth = book if value is None else value
+            book -= book * (min(amount / worth, 1.0) if worth > 0 else 1.0)
+            value = None if value is None else max(value - amount, 0.0)
+        else:
+            book += amount + fees
+            value = None if value is None else value + amount
+    return book, pending[-1][1] if pending else value
 
 
 def _filter_by_platform(rows: list[dict], platform: str | None) -> list[dict]:
@@ -513,12 +674,9 @@ def portfolio_pl(db: Session, account=None, year=None, platform=None, status=Non
     return _group_pl_rows(rows)
 
 
-def _portfolio_pl_rows(db: Session, account=None, year=None, currency: str = "CAD"):
-    prices = latest_prices(db)
-    manual_values = _latest_manual_values(db)
-    usd_cad_rate = latest_fx_rate(db)
+def _portfolio_pl_rows(db: Session, account=None, year=None, currency: str = "CAD", market=None):
+    prices, usd_cad_rate, stale_before = market or _market(db, year)
     reporting = _effective_currency(currency, usd_cad_rate)
-    stale_before = utcnow() - timedelta(hours=24)
     rows = []
     for holding in list_holdings(db, account=account, year=year):
         row = dict(holding)
@@ -529,7 +687,6 @@ def _portfolio_pl_rows(db: Session, account=None, year=None, currency: str = "CA
         row["current_price"] = float(price.price) if price else None
         row["price_currency"] = price.currency if price else None
         row["priced_at"] = price.priced_at if price else None
-        row["manual_valuation_date"] = None
         row["provider_symbol"] = row.get("provider_symbol")
         row["name"] = row.get("name")
         if row["record_type"] == "cash":
@@ -544,20 +701,25 @@ def _portfolio_pl_rows(db: Session, account=None, year=None, currency: str = "CA
             row["unrealized_pl_pct"] = 0.0
             row["price_status"] = "ok"
         elif row["quantity"] is None:
-            manual_value = _manual_value_for_holding(manual_values, row)
-            if manual_value:
-                market_value = round(float(manual_value["market_value"]), 2)
+            if row["manual_value"] is not None:
+                market_value = round(row["manual_value"], 2)
                 unrealized_pl = round(market_value - float(row["book_value"]), 2)
                 row["market_value"] = market_value
                 row["unrealized_pl"] = unrealized_pl
                 row["unrealized_pl_pct"] = round(unrealized_pl / float(row["book_value"]) * 100, 2) if row["book_value"] else None
-                row["manual_valuation_date"] = manual_value["snapshot_date"]
                 row["price_status"] = "ok"
             else:
-                row["market_value"] = None
+                past = _past_year_end(year) is not None
+                row["market_value"] = round(float(row["book_value"]), 2) if past else None
                 row["unrealized_pl"] = None
                 row["unrealized_pl_pct"] = None
-                row["price_status"] = "missing_quantity"
+                row["price_status"] = AT_COST if past else "missing_quantity"
+        elif row["units_incomplete"]:
+            # Book value counts every buy but the units do not, so units x price would show a false loss.
+            row["market_value"] = None
+            row["unrealized_pl"] = None
+            row["unrealized_pl_pct"] = None
+            row["price_status"] = "missing_quantity"
         elif not price:
             row["market_value"] = None
             row["unrealized_pl"] = None
@@ -613,33 +775,17 @@ def _add_reporting_values(row: dict, reporting: str, usd_cad_rate: float | None)
     row["fx_missing"] = row["book_value_reporting"] is None
 
 
-def _latest_manual_values(db: Session):
-    rows = {}
-    q = select(HoldingSnapshot).order_by(HoldingSnapshot.snapshot_date, HoldingSnapshot.id)
-    for snapshot in db.scalars(q):
-        key = (
-            snapshot.account_id,
-            snapshot.platform_id,
-            snapshot.instrument_id,
-            snapshot.category_id,
-            snapshot.record_type,
-        )
-        rows[key] = {
-            "market_value": snapshot.market_value,
-            "snapshot_date": snapshot.snapshot_date,
-        }
-    return rows
-
-
-def _manual_value_for_holding(manual_values: dict, row: dict):
-    keys = [
-        (row.get("account_id"), row.get("platform_id"), row.get("instrument_id"), row.get("category_id"), row["record_type"]),
-        (row.get("account_id"), None, row.get("instrument_id"), row.get("category_id"), row["record_type"]),
-    ]
-    for key in keys:
-        if key in manual_values:
-            return manual_values[key]
-    return None
+def _manual_values(db: Session, as_of: date):
+    """[(date, value), ...] oldest first, per account, platform, instrument and category."""
+    values = {}
+    for snapshot in db.scalars(
+        select(HoldingSnapshot)
+        .where(HoldingSnapshot.record_type == "holding", HoldingSnapshot.snapshot_date <= as_of)
+        .order_by(HoldingSnapshot.snapshot_date, HoldingSnapshot.id)
+    ):
+        key = (snapshot.account_id, snapshot.platform_id, snapshot.instrument_id, snapshot.category_id)
+        values.setdefault(key, []).append((snapshot.snapshot_date, float(snapshot.market_value)))
+    return values
 
 
 def _group_pl_rows(rows: list[dict]):

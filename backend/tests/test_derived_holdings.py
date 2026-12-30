@@ -370,7 +370,7 @@ def test_holdings_and_pl_group_symbol_with_platform_children():
         db.commit()
 
         holding = next(row for row in grouped_holdings(db, account="TFSA", year=2026) if row["symbol"] == "VEQT")
-        pl = next(row for row in portfolio_pl(db, account="TFSA", year=2026) if row["symbol"] == "VEQT")
+        pl = next(row for row in portfolio_pl(db, account="TFSA") if row["symbol"] == "VEQT")
 
         assert holding["quantity"] == 5
         assert holding["book_value"] == 280
@@ -471,7 +471,7 @@ def test_portfolio_summary_returns_dashboard_rollups():
         )
         db.commit()
 
-        summary = portfolio_summary(db, year=2026)
+        summary = portfolio_summary(db)
 
         assert summary["investable_cash"][0]["book_value"] == 50
         assert {row["label"]: row["value"] for row in summary["allocation"]} == {"All Equity": 120, "Cash": 50}

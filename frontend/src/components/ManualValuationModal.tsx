@@ -18,7 +18,7 @@ export function ManualValuationModal({ row, onClose, onSaved }: Props) {
   const accountName = child?.account_name || row.account_name;
   const platformName = row.platform_name || child?.platform_name;
   const [marketValue, setMarketValue] = useState(String(row.market_value ?? row.book_value));
-  const [snapshotDate, setSnapshotDate] = useState(row.manual_valuation_date || today());
+  const [snapshotDate, setSnapshotDate] = useState(today());
   const [error, setError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
 

@@ -211,6 +211,19 @@ def run_write_cycles(api, spec, ctx):
     api.call("POST", "/manual-valuations", body={"account_name": "RRSP", "market_value": -5, "snapshot_date": today},
              expect=(422,), label="/manual-valuations [negative value]")
 
+    # New money into a holding valued by hand: contribution plus buy in one call, then clean up
+    opened = api.call("POST", "/account-transactions", body={"transaction_type": "investment_buy", "transaction_date": today, "account_name": "RRSP",
+                      "platform_name": platform, "symbol": symbol + "-HAND", "is_custom_symbol": True, "amount": 10})[1] or {}
+    if opened.get("instrument_id"):
+        added = api.call("POST", "/holding-deposits", body={"transaction_date": today, "account_name": "RRSP", "platform_name": platform,
+                         "instrument_id": opened["instrument_id"], "amount": 5})[1] or []
+        for txn in reversed(added):
+            path = "/contributions" if txn["transaction_type"] == "contribution" else "/account-transactions"
+            api.call("DELETE", item_url(path, "delete", txn["id"]), expect=(204,))
+        api.call("DELETE", item_url("/account-transactions", "delete", opened["id"]), expect=(204,))
+    api.call("POST", "/holding-deposits", body={"transaction_date": today, "account_name": "RRSP", "platform_name": platform,
+             "instrument_id": 999999, "amount": 5}, expect=(404,), label="/holding-deposits [unknown holding]")
+
     # Contribution limit edit, then restore the original
     _, limits = api.call("GET", "/contribution-limits")
     year = str(date.today().year)

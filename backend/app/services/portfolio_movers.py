@@ -4,10 +4,8 @@ from datetime import date, timedelta
 from sqlalchemy.orm import Session
 
 from app.core.time import market_date
-from app.services.market_data import GIC_ASSET_TYPE, fetch_adjusted_history
+from app.services.market_data import GIC_ASSET_TYPE, MAX_CLOSE_GAP, fetch_adjusted_history
 from app.services.portfolio import list_holdings
-
-MAX_CLOSE_GAP = timedelta(days=7)
 
 
 def _months_before(day: date, months: int) -> date:

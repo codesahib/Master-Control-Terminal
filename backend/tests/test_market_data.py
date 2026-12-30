@@ -152,7 +152,7 @@ def test_refresh_batches_resolved_symbols_and_stores_fx(monkeypatch):
 
         refreshed = refresh_market_prices(db)
         refresh_market_prices(db)  # same UTC day: replaces today's row instead of adding one
-        rows = portfolio_pl(db, account="TFSA", year=2026)
+        rows = portfolio_pl(db, account="TFSA")
         row = next(row for row in rows if row["symbol"] == "XEQT")
 
         assert batches[0] == ["XEQT.TO", "CAD=X"]

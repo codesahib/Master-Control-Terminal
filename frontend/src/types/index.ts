@@ -201,6 +201,7 @@ export interface HistoryPoint {
   currency?: string;
   book_value: number;
   market_value: number;
+  net_contributions: number;
 }
 
 export interface PortfolioTotals {

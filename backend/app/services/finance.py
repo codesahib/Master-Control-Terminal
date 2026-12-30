@@ -21,7 +21,7 @@ from app.models.models import (
     TransactionFunding,
     TransactionType,
 )
-from app.schemas.schemas import AccountTransactionCreate, ContributionCreate, FundingContribution, GicMaturityCreate
+from app.schemas.schemas import AccountTransactionCreate, ContributionCreate, FundingContribution, GicMaturityCreate, HoldingDepositCreate
 from app.services.market_data import GIC_ASSET_TYPE
 
 FIRST_TRACKED_YEAR = 2021
@@ -235,6 +235,11 @@ def seed_reference_data(db: Session) -> None:
     db.commit()
 
 
+def _new_year_room(account_name: str, previous_room: float) -> float:
+    """Default new room for the year after one with `previous_room`. RRSP room comes from the CRA notice, so 0."""
+    return {"FHSA": FHSA_ANNUAL_LIMIT, "TFSA": float(previous_room)}.get(account_name, 0.0)
+
+
 def seed_contribution_limits(db: Session, today: date | None = None) -> None:
     # Baseline rows only for an empty table; afterwards each account rolls into the new year
     # once it has a row for the previous year (accounts opened later never get fake room).
@@ -257,7 +262,7 @@ def seed_contribution_limits(db: Session, today: date | None = None) -> None:
         rows = {str(year): new_room for year, new_room in baseline.get(account_name, {}).items()}
         previous = existing.get((account.id, str(current_year - 1)), rows.get(str(current_year - 1)))
         if str(current_year) not in rows and previous is not None:
-            rows[str(current_year)] = {"FHSA": FHSA_ANNUAL_LIMIT, "TFSA": previous}.get(account_name, 0)
+            rows[str(current_year)] = _new_year_room(account_name, previous)
         for tax_year, new_room in rows.items():
             if (account.id, tax_year) not in existing:
                 db.add(ContributionLimit(account_id=account.id, tax_year=tax_year, new_room=new_room))
@@ -348,8 +353,9 @@ def upsert_manual_valuation(db: Session, payload) -> HoldingSnapshot:
             HoldingSnapshot.instrument_id == (instrument.id if instrument else None),
             HoldingSnapshot.category_id == (category.id if category else None),
             HoldingSnapshot.record_type == "holding",
+            HoldingSnapshot.snapshot_date == payload.snapshot_date,
         )
-        .order_by(HoldingSnapshot.snapshot_date.desc(), HoldingSnapshot.id.desc())
+        .order_by(HoldingSnapshot.id.desc())
     )
     before = _row_payload(snapshot) if snapshot else None
     if not snapshot:
@@ -550,6 +556,65 @@ def mature_gic(db: Session, payload: GicMaturityCreate) -> list[Transaction]:
     return [interest, buy]
 
 
+def add_money_to_holding(db: Session, payload: HoldingDepositCreate) -> list[Transaction]:
+    """New money straight into a manually valued holding: the contribution and its buy, as one database transaction."""
+    instrument = db.get(Instrument, payload.instrument_id)
+    account = get_account(db, payload.account_name)
+    platform = normalize_platform(db, payload.platform_name)
+    position = (
+        Transaction.account_id == account.id,
+        Transaction.platform_id == platform.id,
+        Transaction.instrument_id == payload.instrument_id,
+        Transaction.transaction_type.in_(POSITION_TYPES),
+    )
+    if not instrument or not db.scalar(select(Transaction.id).where(*position).limit(1)):
+        raise LookupError("holding not found")
+    if instrument.asset_type == GIC_ASSET_TYPE or db.scalar(select(Transaction.id).where(*position, Transaction.quantity.is_not(None)).limit(1)):
+        raise ValueError("this holding is not valued by hand; add a contribution and a buy instead")
+
+    common = dict(transaction_date=payload.transaction_date, account_name=payload.account_name, platform_name=payload.platform_name, amount=payload.amount)
+    contribution = _save_transaction(
+        db,
+        ContributionCreate(notes=f"Added to {instrument.name or instrument.symbol}", **common),
+        transaction_type=TransactionType.contribution,
+        commit=False,
+    )
+    buy_payload = AccountTransactionCreate(
+        transaction_type=TransactionType.investment_buy,
+        instrument_id=instrument.id,
+        funding_contributions=[FundingContribution(contribution_id=contribution.id, amount=payload.amount)],
+        **common,
+    )
+    _validate_contribution_funding(db, buy_payload)
+    buy = _save_transaction(db, buy_payload, commit=False)
+    # A value already saved for this same day was typed before the money was added, so add the money to it.
+    # Values from earlier days pick the money up by themselves; later ones already include it.
+    same_day = db.scalar(
+        select(HoldingSnapshot)
+        .where(
+            HoldingSnapshot.record_type == "holding",
+            HoldingSnapshot.account_id == account.id,
+            HoldingSnapshot.platform_id == platform.id,
+            HoldingSnapshot.instrument_id == instrument.id,
+            HoldingSnapshot.snapshot_date == payload.transaction_date,
+        )
+        .order_by(HoldingSnapshot.id.desc())
+        .limit(1)
+    )
+    if same_day:
+        before = _row_payload(same_day)
+        same_day.market_value = float(same_day.market_value) + payload.amount
+        db.flush()
+        log_audit(
+            db, "update", "holdings_snapshots", row_id=same_day.id, summary="Manual valuation raised by added money",
+            before=before, after=_row_payload(same_day), source="holding-deposits",
+        )
+    db.commit()
+    db.refresh(contribution)
+    db.refresh(buy)
+    return [contribution, buy]
+
+
 def update_account_transaction(db: Session, transaction_id: int, payload: AccountTransactionCreate) -> Transaction | None:
     txn = db.get(Transaction, transaction_id)
     if not txn or txn.transaction_type == TransactionType.contribution:
@@ -647,6 +712,8 @@ def _funding_contributions(
 
 
 def _replace_transaction_fundings(db: Session, transaction: Transaction, payload: AccountTransactionCreate) -> None:
+    # Work out the new links while the old ones still reserve this transaction's cash.
+    fundings = _funding_contributions(db, payload, transaction)
     db.query(TransactionFunding).filter(TransactionFunding.transaction_id == transaction.id).delete()
     db.add_all(
         [
@@ -655,7 +722,7 @@ def _replace_transaction_fundings(db: Session, transaction: Transaction, payload
                 contribution_id=funding.contribution_id if hasattr(funding, "contribution_id") else funding["contribution_id"],
                 amount=funding.amount if hasattr(funding, "amount") else funding["amount"],
             )
-            for funding in _funding_contributions(db, payload, transaction)
+            for funding in fundings
         ]
     )
 
@@ -781,17 +848,35 @@ def _available_funding_transactions(
             .group_by(Transaction.platform_id)
         )
     }
+    # The part of a transfer that names no funding still left its source platform, so it uses up cash there too.
+    funded = dict(db.execute(select(TransactionFunding.transaction_id, func.sum(TransactionFunding.amount)).group_by(TransactionFunding.transaction_id)).all())
+    for transfer, _ in contributions:
+        if transfer.transaction_type == TransactionType.transfer and transfer.id != (transaction.id if transaction else None):
+            unfunded = _cents(transfer.amount) + _cents(transfer.fees) - _cents(funded.get(transfer.id))
+            if unfunded > 0:
+                withdrawn[transfer.source_platform_id] = withdrawn.get(transfer.source_platform_id, Decimal("0")) + unfunded
     usage_query = select(TransactionFunding.contribution_id, func.sum(TransactionFunding.amount)).where(
         TransactionFunding.contribution_id.in_([contribution.id for contribution, _ in contributions])
     )
     if transaction:
         usage_query = usage_query.where(TransactionFunding.transaction_id != transaction.id)
     usage = dict(db.execute(usage_query.group_by(TransactionFunding.contribution_id)).all())
+    # Cash the edited transaction already uses stays reserved for it.
+    own_usage = {}
+    if transaction:
+        own_usage = dict(
+            db.execute(
+                select(TransactionFunding.contribution_id, func.sum(TransactionFunding.amount))
+                .where(TransactionFunding.transaction_id == transaction.id)
+                .group_by(TransactionFunding.contribution_id)
+            ).all()
+        )
     available = []
     for contribution, platform_name in contributions:
         remaining = _cents(contribution.amount) - _cents(usage.get(contribution.id))
         # ponytail: withdrawals use up the oldest cash on their platform first, like funding allocation.
-        taken = min(max(remaining, Decimal("0")), withdrawn.get(contribution.platform_id, Decimal("0")))
+        free = max(remaining - _cents(own_usage.get(contribution.id)), Decimal("0"))
+        taken = min(free, withdrawn.get(contribution.platform_id, Decimal("0")))
         if taken:
             withdrawn[contribution.platform_id] -= taken
             remaining -= taken
@@ -949,6 +1034,12 @@ def _room_ledger(db: Session):
             select(ContributionLimit.account_id, ContributionLimit.tax_year, ContributionLimit.new_room)
         )
     }
+    # Startup saves the new year's rows. A server that stays up over New Year has to count that room before then.
+    current_year = market_date().year
+    for account_id, account_name in db.execute(select(Account.id, Account.name)):
+        previous_room = new_rooms.get((account_id, current_year - 1))
+        if previous_room is not None:
+            new_rooms.setdefault((account_id, current_year), _new_year_room(account_name, previous_room))
     used = {}
     withdrawn = {}
     rows = db.execute(
@@ -976,8 +1067,9 @@ def _account_room_rows(account: Account, years: list[int], ledger) -> list[dict]
         new_room = new_rooms.get((account.id, year), 0.0)
         unused_room = previous["total_room"] - previous["used"] if previous else 0.0
         if kind == "FHSA":
-            # CRA: unused FHSA room carries forward at most $8,000, and room never exceeds the $40,000 lifetime limit.
-            unused_room = min(max(unused_room, 0.0), FHSA_CARRY_FORWARD_LIMIT)
+            # CRA: unused FHSA room carries forward at most $8,000, an excess lowers the next year's room,
+            # and room never exceeds the $40,000 lifetime limit.
+            unused_room = min(unused_room, FHSA_CARRY_FORWARD_LIMIT)
             total_room = min(unused_room + new_room, max(FHSA_LIFETIME_LIMIT - contributed_before, 0.0))
         else:
             if kind == "TFSA":
@@ -1141,6 +1233,8 @@ def restore_all_data(db: Session, payload: dict):
         raise ValueError("Backup table data must be a list of rows")
     if any(not isinstance(row, dict) for rows in data.values() for row in rows):
         raise ValueError("Backup rows must be objects")
+    if not data.get("accounts") or "transactions" not in data:
+        raise ValueError("Backup has no accounts or no transactions table, so nothing was changed")
     data = _repair_backup_rows(data, tables)
 
     for table in reversed(tables):

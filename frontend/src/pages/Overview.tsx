@@ -109,7 +109,10 @@ export function Overview() {
 
   const overview = useApi<PortfolioOverview>("/portfolio/overview", { ...yp, category_level: categoryLevel, currency });
   const roomQ = useApi<ContributionRoom[]>(year === "all" ? "/limits" : `/limits/${year}`);
-  const historyQ = useApi<HistoryPoint[]>("/portfolio/history", { days: 400, currency });
+  // Until the first deadline of the year passes, the one that matters is still last year's.
+  const deadlineYear = year === new Date().getFullYear() && daysUntil(rrspDeadline(year - 1)) >= 0 ? year - 1 : year;
+  const deadlineRoomQ = useApi<ContributionRoom[]>(deadlineYear === year ? null : `/limits/${deadlineYear}`);
+  const historyQ = useApi<HistoryPoint[]>("/portfolio/history", { days: 3650, currency });
   const flowQ = useApi<TimeSeriesPoint[]>("/analytics/timeseries", { ...yp, currency });
   const recentQ = useApi<PaginatedTransactions>("/transactions", { page: 1, page_size: 5, sort_direction: "desc", ...yp });
 
@@ -122,13 +125,19 @@ export function Overview() {
   const room = roomQ.data || [];
   // The API falls back to CAD when it has no exchange rate, so label amounts with what it actually returned.
   const valueCurrency = totals?.currency || currency;
+  const thisYear = new Date().getFullYear();
+  const pastYear = typeof year === "number" && year < thisYear ? year : null;
   const historyCurrency = historyQ.data?.[0]?.currency || currency;
 
   const history = useMemo(() => {
-    const from = cutoff(range);
-    return (historyQ.data || []).filter((point) => point.date >= from).map((point) => ({ date: point.date, market: point.market_value, book: point.book_value }));
-  }, [historyQ.data, range]);
-  const historyChange = history.length > 1 ? history[history.length - 1].market - history[0].market : null;
+    const from = pastYear ? `${pastYear}-01-01` : cutoff(range);
+    const to = pastYear ? `${pastYear}-12-31` : "9999-12-31";
+    return (historyQ.data || [])
+      .filter((point) => point.date >= from && point.date <= to)
+      .map((point) => ({ date: point.date, market: point.market_value, book: point.book_value, gain: point.market_value - point.net_contributions }));
+  }, [historyQ.data, range, pastYear]);
+  // Deposits and withdrawals move the value too, so only the rest of the change is a gain.
+  const historyChange = history.length > 1 ? history[history.length - 1].gain - history[0].gain : null;
 
   const flow = (flowQ.data || []).slice(-12);
   const flowCurrency = flow[0]?.currency || currency;
@@ -144,18 +153,18 @@ export function Overview() {
 
   const attention: Attention[] = [];
   if (health?.missing_price) attention.push({ tone: "neg", icon: "warn", title: `${health.missing_price} holding${health.missing_price > 1 ? "s have" : " has"} no live price`, sub: "Market value and P/L are hidden for these.", action: { label: "Review", href: href("/holdings", { status: "missing" }) } });
-  if (health?.missing_quantity) attention.push({ tone: "warn", icon: "edit", title: `${health.missing_quantity} holding${health.missing_quantity > 1 ? "s need" : " needs"} a value`, sub: "No quantity recorded. Add a manual value.", action: { label: "Update", href: href("/holdings", { status: "missing_quantity" }) } });
+  if (health?.missing_quantity) attention.push({ tone: "warn", icon: "edit", title: `${health.missing_quantity} holding${health.missing_quantity > 1 ? "s need" : " needs"} a value`, sub: "Add a manual value, or add units to a buy that has none.", action: { label: "Update", href: href("/holdings", { status: "missing_quantity" }) } });
   if (health?.stale) attention.push({ tone: "warn", icon: "clock", title: `${health.stale} price${health.stale > 1 ? "s are" : " is"} older than 24 hours`, sub: `Last refresh ${timeAgo(health.prices_updated_at)}.`, action: { label: "Refresh", onClick: refreshPrices } });
   if (health?.fx_missing) attention.push({ tone: "warn", icon: "currency_exchange", title: `${health.fx_missing} USD row${health.fx_missing > 1 ? "s have" : " has"} no exchange rate`, sub: "They are left out of converted totals until prices refresh.", action: { label: "Refresh", onClick: refreshPrices } });
   health?.negative_cash.forEach((row) => attention.push({ tone: "neg", icon: "cash", title: `Negative cash in ${row.account_name}${row.platform_name ? ` · ${row.platform_name}` : ""}`, sub: `${money(row.amount, row.currency)}. A contribution or transfer may be missing.`, money: true, action: { label: "Check", href: href(`/accounts/${row.account_name}`) } }));
   const idleCad = (health?.idle_cash || []).filter((row) => row.currency === "CAD").reduce((sum, row) => sum + row.amount, 0);
   if (idleCad > 1) attention.push({ tone: "info", icon: "cash", title: `${money(idleCad)} cash is not invested`, sub: (health?.idle_cash || []).slice(0, 2).map((row) => `${row.account_name} ${row.platform_name || ""} ${money(row.amount, row.currency)}`).join(" · "), money: true, action: { label: "View", href: href("/holdings", { status: "cash" }) } });
   room.filter((row) => row.remaining < -0.005).forEach((row) => attention.push({ tone: "neg", icon: "warn", title: `Over-contributed in ${row.account} by ${money(-row.remaining)}`, sub: "Over-contributions can be taxed. Check your limits.", money: true, action: { label: "Limits", href: href("/room", { account: row.account }) } }));
-  const rrsp = room.find((row) => row.account === "RRSP");
-  if (typeof year === "number" && rrsp && rrsp.remaining > 0) {
-    const deadline = rrspDeadline(year);
+  const rrsp = (deadlineYear === year ? room : deadlineRoomQ.data || []).find((row) => row.account === "RRSP");
+  if (typeof deadlineYear === "number" && rrsp && rrsp.remaining > 0) {
+    const deadline = rrspDeadline(deadlineYear);
     const days = daysUntil(deadline);
-    if (days >= 0 && days < 400) attention.push({ tone: "acc", icon: "clock", title: `RRSP deadline in ${days} days`, sub: `${money(rrsp.remaining, "CAD", 0)} of ${year} room left · ${shortDate(deadline.toLocaleDateString("en-CA"))}`, money: true, action: { label: "Contribute", onClick: () => openModal({ kind: "contribution", account: "RRSP" }) } });
+    if (days >= 0 && days < 400) attention.push({ tone: "acc", icon: "clock", title: `RRSP deadline in ${days} days`, sub: `${money(rrsp.remaining, "CAD", 0)} of ${deadlineYear} room left · ${shortDate(deadline.toLocaleDateString("en-CA"))}`, money: true, action: { label: "Contribute", onClick: () => openModal({ kind: "contribution", account: "RRSP" }) } });
   }
 
   const roomLeft = room.reduce((sum, row) => sum + Math.max(0, row.remaining), 0);
@@ -182,13 +191,13 @@ export function Overview() {
               ) : (
                 totals && <span className={`chip ${totals.unrealized_pl < 0 ? "chip-neg" : "chip-pos"}`}>{totals.unrealized_pl < 0 ? "▼" : "▲"} <span className="money">{signedMoney(totals.unrealized_pl, valueCurrency)}</span> · {pct(totals.unrealized_pl_pct)}</span>
               )}
-              <span className="sub">{historyChange !== null ? `over ${range === "All" ? "all time" : range}` : "unrealized, all time"}</span>
+              <span className="sub">{historyChange === null ? "unrealized, all time" : `${historyChange < 0 ? "loss" : "gain"} ${pastYear ? `from ${shortDate(history[0].date)} to ${shortDate(history[history.length - 1].date)}` : `since ${shortDate(history[0].date)}`}, deposits not counted`}</span>
             </div>
             {totals?.fx_missing && (
               <p className="hint fx-hint">{valueCurrency !== currency ? `No USD/CAD rate yet, so amounts show in ${valueCurrency}.` : "Some amounts have no exchange rate yet."} <button className="link" type="button" onClick={refreshPrices}>Refresh prices</button></p>
             )}
           </div>
-          {history.length > 1 && (
+          {history.length > 1 && !pastYear && (
             <div className="seg" role="group" aria-label="Chart range">
               {RANGES.map((value) => <button key={value} type="button" className={range === value ? "on" : ""} aria-pressed={range === value} onClick={() => setRange(value)}>{value}</button>)}
             </div>
@@ -199,7 +208,7 @@ export function Overview() {
         ) : (
           <div className="empty-chart">
             <Icon name="activity" size={22} />
-            <p>Value history starts with your next price refresh. One point is saved per day.</p>
+            <p>{pastYear ? `No value history was saved in ${pastYear}.` : "Value history starts with your next price refresh. One point is saved per day."}</p>
           </div>
         )}
       </section>

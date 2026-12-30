@@ -6,7 +6,7 @@ import { Pager } from "../components/TransactionTable";
 import { useApp, yearParams } from "../context";
 import { errorMessage, money, pct, quantity, signedMoney, STATUS_LABELS, timeAgo } from "../lib/format";
 import { useApi } from "../lib/useApi";
-import { navigate, useRoute } from "../router";
+import { href, navigate, useRoute } from "../router";
 import type { PaginatedPortfolioPL, PortfolioPLRow } from "../types";
 
 const PAGE_SIZE = 25;
@@ -66,9 +66,18 @@ export function Holdings() {
   // GICs are valued at book value, so they get Matured (renew or move to cash) instead of Update value.
   const isGic = (row: PortfolioPLRow) => row.asset_type === "gic";
   const needsValue = (row: PortfolioPLRow) => row.record_type === "holding" && row.quantity == null && !isGic(row);
+  // A past year shows that year's figures, so money is added from the current view only.
+  const canAddMoney = year === "all" || year >= new Date().getFullYear();
   const rowAction = (row: PortfolioPLRow, size: string) =>
     isGic(row) ? <button className={`btn btn-s ${size}`} type="button" onClick={() => openModal({ kind: "gic", row })}>Matured</button>
-    : needsValue(row) ? <button className={`btn btn-s ${size}`} type="button" onClick={() => updateValue(row)}>Update value</button>
+    : needsValue(row) ? (
+      <>
+        <button className={`btn btn-s ${size}`} type="button" onClick={() => updateValue(row)}>Update value</button>
+        {canAddMoney && row.currency === "CAD" && (row.platform_name || row.children?.[0]?.platform_name) && <button className={`btn btn-s ${size}`} type="button" onClick={() => openModal({ kind: "deposit", row })}>Add money</button>}
+      </>
+    )
+    // Some buys have units and some do not: the fix is to edit the buy, listed on the account page.
+    : row.price_status === "missing_quantity" && row.quantity != null ? <a className="link" href={href(`/accounts/${row.account_name}`)}>Add missing units</a>
     : null;
 
   const filters = (
