@@ -3,6 +3,7 @@ import { isApiLoading, subscribeToApiLoading } from "../api/client";
 import { ThemePref, useApp, yearLabel } from "../context";
 import { timeAgo } from "../lib/format";
 import { href, useRoute } from "../router";
+import type { TransactionType } from "../types";
 import { Icon, IconName } from "./Icon";
 
 export const ACCOUNT_NAMES = ["RRSP", "TFSA", "FHSA"];
@@ -133,19 +134,19 @@ function NewMenu() {
       </button>
       {open && (
         <div className="menu" role="menu" aria-label="Create">
-          <NewItem icon="transfer" title="Transaction" sub="Buy, sell, dividend, transfer, FX" onClick={() => choose("transaction")} tone="c2" />
-          <NewItem icon="contribution" title="Contribution" sub="Money into RRSP, TFSA or FHSA" onClick={() => choose("contribution")} tone="c1" />
-          <NewItem icon="withdrawal" title="Withdrawal" sub="Cash taken out of an account" onClick={() => choose("withdrawal")} tone="c5" />
+          <NewItem icon="transfer" title="Transaction" sub="Buy, sell, dividend, transfer, FX" onClick={() => choose("transaction")} />
+          <NewItem icon="contribution" title="Contribution" sub="Money into RRSP, TFSA or FHSA" onClick={() => choose("contribution")} />
+          <NewItem icon="withdrawal" title="Withdrawal" sub="Cash taken out of an account" onClick={() => choose("withdrawal")} />
         </div>
       )}
     </div>
   );
 }
 
-export function NewItem({ icon, title, sub, onClick, tone }: { icon: IconName; title: string; sub: string; onClick: () => void; tone: string }) {
+export function NewItem({ icon, title, sub, onClick }: { icon: TransactionType; title: string; sub: string; onClick: () => void }) {
   return (
     <button className="mi" type="button" role="menuitem" onClick={onClick}>
-      <span className={`mi-i tint-${tone}`}><Icon name={icon} /></span>
+      <span className={`mi-i t-${icon}`}><Icon name={icon} /></span>
       <span className="mi-t"><b>{title}</b><span className="muted">{sub}</span></span>
     </button>
   );
@@ -154,8 +155,9 @@ export function NewItem({ icon, title, sub, onClick, tone }: { icon: IconName; t
 function TabBar() {
   const { path } = useRoute();
   const { openModal } = useApp();
-  const tab = (to: string, icon: IconName, label: string) => {
-    const active = path === to || path.startsWith(`${to}/`);
+  // More also stands for the pages that are reached from it.
+  const tab = (to: string, icon: IconName, label: string, ...children: string[]) => {
+    const active = [to, ...children].some((root) => path === root || path.startsWith(`${root}/`));
     return (
       <a className={`tab${active ? " on" : ""}`} href={href(to)} aria-current={active ? "page" : undefined}>
         <Icon name={icon} size={20} />{label}
@@ -168,7 +170,7 @@ function TabBar() {
       {tab("/holdings", "holdings", "Holdings")}
       <button className="fab" type="button" aria-label="New entry" onClick={() => openModal({ kind: "new" })}><Icon name="plus" size={24} /></button>
       {tab("/activity", "activity", "Activity")}
-      {tab("/more", "more", "More")}
+      {tab("/more", "more", "More", "/accounts", "/room", "/data")}
     </nav>
   );
 }
@@ -187,7 +189,8 @@ function ToastHost() {
   );
 }
 
-export function Shell({ title, actions, children }: { title: string; actions?: ReactNode; children: ReactNode }) {
+// yearFilter: false on pages that show every year or none.
+export function Shell({ title, actions, yearFilter = true, children }: { title: string; actions?: ReactNode; yearFilter?: boolean; children: ReactNode }) {
   return (
     <div className="shell">
       <LoadingBar />
@@ -196,7 +199,7 @@ export function Shell({ title, actions, children }: { title: string; actions?: R
         <header className="top">
           <h1>{title}</h1>
           {actions}
-          <YearSelect />
+          {yearFilter && <YearSelect />}
           <div className="hide-phone"><CurrencySwitch /></div>
           <PrivacyButton />
           <NewMenu />

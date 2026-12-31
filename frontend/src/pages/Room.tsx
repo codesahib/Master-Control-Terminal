@@ -67,7 +67,7 @@ export function Room() {
                       </div>
                     </td>
                     <td data-label="Total room" className="r num money">{money(row.total_room)}</td>
-                    <td data-label="Save" className="row-actions">
+                    <td className="row-actions">
                       <button className={`btn ${dirty ? "btn-p" : "btn-s"} sm`} type="button" disabled={saving === key || !dirty} onClick={() => save(row)}>{saving === key ? "Saving…" : "Save"}</button>
                     </td>
                   </tr>

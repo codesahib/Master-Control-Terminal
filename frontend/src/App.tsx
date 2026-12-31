@@ -5,6 +5,7 @@ import { ConfirmDialog, Dialog } from "./components/Dialog";
 import { GicMaturityModal } from "./components/GicMaturityModal";
 import { ManualValuationModal } from "./components/ManualValuationModal";
 import { ACCOUNT_NAMES, NewItem, Shell } from "./components/Shell";
+import { accountTransactionOptions } from "./components/transactionFormConfig";
 import { AppProvider, useApp } from "./context";
 import { useRecordActions } from "./lib/records";
 import { Account } from "./pages/Account";
@@ -14,7 +15,12 @@ import { Holdings } from "./pages/Holdings";
 import { More } from "./pages/More";
 import { Overview } from "./pages/Overview";
 import { Room } from "./pages/Room";
-import { useRoute } from "./router";
+import { useRoute, useScrollToTop } from "./router";
+
+function accountFromRoute(parts: string[]) {
+  const name = parts[0] === "accounts" ? parts[1]?.toUpperCase() : undefined;
+  return name && ACCOUNT_NAMES.includes(name) ? name : undefined;
+}
 
 function ConfirmHost() {
   const { confirm, closeConfirm } = useApp();
@@ -22,8 +28,14 @@ function ConfirmHost() {
 }
 
 function ModalHost() {
-  const { modal, closeModal, openModal, refresh, platforms } = useApp();
+  const { modal, closeModal, openModal, refresh, notify, platforms } = useApp();
+  const { parts } = useRoute();
   const actions = useRecordActions();
+  const pageAccount = accountFromRoute(parts); // a new entry on an account page starts with that account
+  const saved = (message: string) => () => {
+    refresh();
+    notify(message);
+  };
   if (!modal) return null;
 
   switch (modal.kind) {
@@ -31,9 +43,9 @@ function ModalHost() {
       return (
         <ContributionModal
           onClose={closeModal}
-          onSaved={refresh}
+          onSaved={saved("Contribution saved.")}
           onDelete={modal.contribution ? () => actions.remove(modal.contribution!) : undefined}
-          defaultAccount={modal.account}
+          defaultAccount={modal.account ?? pageAccount}
           contribution={modal.contribution}
           platforms={platforms}
         />
@@ -42,27 +54,28 @@ function ModalHost() {
       return (
         <AccountTransactionModal
           onClose={closeModal}
-          onSaved={refresh}
+          onSaved={saved("Transaction saved.")}
           onDelete={modal.transaction ? () => actions.remove(modal.transaction!) : undefined}
-          defaultAccount={modal.account}
+          defaultAccount={modal.account ?? pageAccount}
           defaultTransactionType={modal.type}
           transaction={modal.transaction}
           platforms={platforms}
         />
       );
     case "valuation":
-      return <ManualValuationModal row={modal.row} onClose={closeModal} onSaved={refresh} />;
+      return <ManualValuationModal row={modal.row} onClose={closeModal} onSaved={saved("Value saved.")} />;
     case "gic":
-      return <GicMaturityModal row={modal.row} onClose={closeModal} onSaved={refresh} />;
+      return <GicMaturityModal row={modal.row} onClose={closeModal} onSaved={saved("GIC updated.")} />;
     case "deposit":
-      return <AddMoneyModal row={modal.row} onClose={closeModal} onSaved={refresh} />;
+      return <AddMoneyModal row={modal.row} onClose={closeModal} onSaved={saved("Money added.")} />;
     case "new":
       return (
         <Dialog title="Add" size="sm" onClose={closeModal}>
           <div className="sheet-menu" role="menu" aria-label="Create">
-            <NewItem icon="transfer" title="Transaction" sub="Buy, sell, dividend, transfer, FX" tone="c2" onClick={() => openModal({ kind: "transaction", account: modal.account })} />
-            <NewItem icon="contribution" title="Contribution" sub="Money into RRSP, TFSA or FHSA" tone="c1" onClick={() => openModal({ kind: "contribution", account: modal.account })} />
-            <NewItem icon="withdrawal" title="Withdrawal" sub="Cash taken out of an account" tone="c5" onClick={() => openModal({ kind: "transaction", account: modal.account, type: "withdrawal" })} />
+            <NewItem icon="contribution" title="Contribution" sub="Money into RRSP, TFSA or FHSA" onClick={() => openModal({ kind: "contribution" })} />
+            {accountTransactionOptions.map((option) => (
+              <NewItem key={option.value} icon={option.value} title={option.label} sub={option.hint} onClick={() => openModal({ kind: "transaction", type: option.value })} />
+            ))}
           </div>
         </Dialog>
       );
@@ -71,19 +84,18 @@ function ModalHost() {
 
 function Routes() {
   const { path, parts } = useRoute();
-  if (parts[0] === "accounts" && parts[1] && ACCOUNT_NAMES.includes(parts[1].toUpperCase())) {
-    const name = parts[1].toUpperCase();
-    return <Shell title={name}><Account key={name} name={name} /></Shell>;
-  }
+  useScrollToTop(path);
+  const account = accountFromRoute(parts);
+  if (account) return <Shell title={account}><Account key={account} name={account} /></Shell>;
   switch (path) {
     case "/holdings":
       return <Shell title="Holdings"><Holdings /></Shell>;
     case "/activity":
       return <Shell title="Activity"><Activity /></Shell>;
     case "/room":
-      return <Shell title="Contribution room"><Room /></Shell>;
+      return <Shell title="Contribution room" yearFilter={false}><Room /></Shell>;
     case "/data":
-      return <Shell title="Import and export"><Data /></Shell>;
+      return <Shell title="Import and export" yearFilter={false}><Data /></Shell>;
     case "/more":
       return <Shell title="More"><More /></Shell>;
     default:

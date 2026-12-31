@@ -245,31 +245,6 @@ export function Overview() {
         </div>
       </section>
 
-      <section className="card s12" aria-labelledby="insights-t" aria-busy={overview.loading}>
-        <div className="card-h"><h2 className="card-t" id="insights-t">Portfolio insights</h2></div>
-        <dl className="insight-grid">
-          <div className="kpi">
-            <dt className="sub">Dividends &amp; interest · {yearLabel(year)}</dt>
-            <dd className="kpi-v num money">{money(insights?.recorded_income, valueCurrency)}</dd>
-            <dd className="muted">{insights?.income_fx_missing ? "Some entries need an exchange rate" : "From recorded income entries"}</dd>
-          </div>
-          <div className="kpi">
-            <dt className="sub">Largest holding</dt>
-            <dd className="kpi-v num">{pct(largest?.share_pct, false)}</dd>
-            <dd className="muted">
-              {largest && insights ? `${largest.symbol} · Top 3 hold ${pct(insights.top_three_pct, false)} of valued investments` : "Share of valued investments"}
-            </dd>
-          </div>
-          <div className="kpi">
-            <dt className="sub">Valuation coverage</dt>
-            <dd className="kpi-v num">{insights ? `${insights.valued_positions} / ${insights.positions}` : "–"}</dd>
-            <dd className="muted">Positions with a value in {valueCurrency}</dd>
-          </div>
-        </dl>
-      </section>
-
-      <OverviewMovers />
-
       <section className="card s5" aria-labelledby="acct-t">
         <div className="card-h"><h2 className="card-t" id="acct-t">Accounts</h2><a className="link" href={href("/room")}>Contribution limits</a></div>
         <div className="accts">
@@ -345,6 +320,31 @@ export function Overview() {
           </div>
         )}
       </section>
+
+      <section className="card s12" aria-labelledby="insights-t" aria-busy={overview.loading}>
+        <div className="card-h"><h2 className="card-t" id="insights-t">Portfolio insights</h2></div>
+        <dl className="insight-grid">
+          <div className="kpi">
+            <dt className="sub">Dividends &amp; interest · {yearLabel(year)}</dt>
+            <dd className="kpi-v num money">{money(insights?.recorded_income, valueCurrency)}</dd>
+            <dd className="muted">{insights?.income_fx_missing ? "Some entries need an exchange rate" : "From recorded income entries"}</dd>
+          </div>
+          <div className="kpi">
+            <dt className="sub">Largest holding</dt>
+            <dd className="kpi-v num">{pct(largest?.share_pct, false)}</dd>
+            <dd className="muted">
+              {largest && insights ? `${largest.symbol} · Top 3 hold ${pct(insights.top_three_pct, false)} of valued investments` : "Share of valued investments"}
+            </dd>
+          </div>
+          <div className="kpi">
+            <dt className="sub">Valuation coverage</dt>
+            <dd className="kpi-v num">{insights ? `${insights.valued_positions} / ${insights.positions}` : "–"}</dd>
+            <dd className="muted">Positions with a value in {valueCurrency}</dd>
+          </div>
+        </dl>
+      </section>
+
+      <OverviewMovers />
 
       <section className="card s7" aria-labelledby="flow-t">
         <div className="card-h">

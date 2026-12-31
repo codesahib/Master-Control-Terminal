@@ -1,5 +1,7 @@
 import { ReactNode, useEffect, useId, useRef, useState } from "react";
+import { useApp } from "../context";
 import { errorMessage } from "../lib/format";
+import { OpenDialog, trackDialog } from "../router";
 import { Icon } from "./Icon";
 
 interface DialogProps {
@@ -13,15 +15,29 @@ interface DialogProps {
   busy?: boolean;
 }
 
-// Native <dialog>: Escape, focus trap and backdrop come from the browser. `busy` blocks closing mid-save.
+// Native <dialog>: focus trap and backdrop come from the browser. `busy` blocks closing mid-save.
+// Close, Escape and Back ask first when a form field was edited. Cancel buttons call onClose directly and do not ask.
 export function Dialog({ title, subtitle, onClose, children, footer, aside, size = "md", busy = false }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const { openConfirm } = useApp();
+  const tracked = useRef<OpenDialog>({ close: onClose, edited: false }).current;
+
+  function requestClose() {
+    if (busy) return;
+    if (!tracked.edited) onClose();
+    else openConfirm({ title: "Discard this entry?", message: "What you entered is not saved.", confirmLabel: "Discard", danger: true, onConfirm: onClose });
+  }
+  tracked.close = requestClose;
+  useEffect(() => trackDialog(tracked), [tracked]);
 
   useEffect(() => {
     const dialog = ref.current;
     const opener = document.activeElement as HTMLElement | null;
     if (dialog && !dialog.open) {
+      // Chrome closes a dialog on a repeated Escape or Android Back even when the cancel event is prevented, which
+      // would hide typed data. router.ts handles both keys instead.
+      dialog.setAttribute("closedby", "none");
       dialog.showModal();
       // Keep initial focus away from inputs so opening a dialog never opens a date picker or keyboard.
       (dialog.querySelector<HTMLElement>("[data-autofocus]") ?? dialog.querySelector<HTMLElement>(".dlg-title h2"))?.focus({ preventScroll: true });
@@ -40,7 +56,7 @@ export function Dialog({ title, subtitle, onClose, children, footer, aside, size
       aria-busy={busy}
       onCancel={(event) => {
         event.preventDefault();
-        if (!busy) onClose();
+        requestClose();
       }}
     >
       <header className="dlg-h">
@@ -49,12 +65,12 @@ export function Dialog({ title, subtitle, onClose, children, footer, aside, size
           {subtitle && <p className="sub">{subtitle}</p>}
         </div>
         <kbd className="hide-touch">Esc</kbd>
-        <button className="btn btn-g icon-btn" type="button" onClick={onClose} disabled={busy} aria-label="Close">
+        <button className="btn btn-g icon-btn" type="button" onClick={requestClose} disabled={busy} aria-label="Close">
           <Icon name="close" />
         </button>
       </header>
       <div className="dlg-b">
-        <div className="dlg-main">{children}</div>
+        <div className="dlg-main" onInput={(event) => { if ((event.target as HTMLInputElement).form) tracked.edited = true; }}>{children}</div>
         {aside && <aside className="dlg-aside" aria-label="Summary">{aside}</aside>}
       </div>
       {footer && <footer className="dlg-f">{footer}</footer>}

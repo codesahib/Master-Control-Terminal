@@ -12,7 +12,7 @@ export type ModalState =
   | { kind: "valuation"; row: PortfolioPLRow }
   | { kind: "gic"; row: PortfolioPLRow }
   | { kind: "deposit"; row: PortfolioPLRow }
-  | { kind: "new"; account?: string }
+  | { kind: "new" }
   | null;
 
 // Confirms open on top of any modal, so cancelling returns to the modal with its state intact.

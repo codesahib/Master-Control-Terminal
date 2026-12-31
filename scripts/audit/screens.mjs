@@ -87,7 +87,7 @@ async function checkModal(page, file) {
   const SUBMIT = "button[type=submit], button.btn-primary, button.btn-p";
   const open = page.locator("dialog[open], [role=dialog]").first();
   if (!(await open.count())) await clickText(page, /Transaction/); // "+ New" menus
-  else if (!(await open.locator(SUBMIT).count())) await clickText(page, /^Transaction/); // phone "Add" chooser sheet
+  else if (!(await open.locator(SUBMIT).count())) await clickText(page, /^Buy/); // phone "Add" chooser sheet
   const dialog = page.locator("dialog[open], [role=dialog]").first();
   if (!(await dialog.count())) return { opened: false };
   const info = await dialog.evaluate((el) => {
@@ -105,26 +105,27 @@ async function checkModal(page, file) {
       innerOverflow: Math.max(0, (el.querySelector(".dlg-main")?.scrollWidth ?? 0) - (el.querySelector(".dlg-main")?.clientWidth ?? 0)),
     };
   });
-  const types = dialog.locator(".types .type");
-  if (await types.count()) {
-    info.typesStacked = await types.evaluateAll(buttons => innerWidth > 599 || buttons.every((button, index) => {
-      if (!index) return true;
-      const current = button.getBoundingClientRect(), previous = buttons[index - 1].getBoundingClientRect();
-      return current.top >= previous.bottom && Math.abs(current.left - previous.left) < 1;
-    }));
+  // Phones pick the type in a select; wider screens show tiles.
+  const types = dialog.locator(".types .type"), select = dialog.locator("#tx-type");
+  const names = await types.allTextContents();
+  if (names.length) {
+    const phone = await page.evaluate(() => innerWidth <= 599);
+    info.typeControl = (await select.isVisible()) === phone && (await types.first().isVisible()) !== phone;
+    const pick = (index) => (phone ? select.selectOption({ index }) : types.nth(index).click());
     info.typeOverflows = [];
-    for (const type of await types.all()) {
-      await type.click();
-      const body = dialog.locator(".dlg-main");
-      const overflow = await body.evaluate(el => el.scrollWidth - el.clientWidth);
-      if (overflow > 2) info.typeOverflows.push(`${await type.innerText()}: ${overflow}px`);
+    for (const [index, name] of names.entries()) {
+      await pick(index);
+      const overflow = await dialog.locator(".dlg-main").evaluate(el => el.scrollWidth - el.clientWidth);
+      if (overflow > 2) info.typeOverflows.push(`${name}: ${overflow}px`);
     }
-    await types.first().click();
+    await pick(0);
   }
   const submit = dialog.locator("button[type=submit], button.btn-primary, button.btn-p").first();
   info.submitReachable = (await submit.count()) ? await submit.scrollIntoViewIfNeeded({ timeout: 2000 }).then(() => submit.isVisible()).catch(() => false) : false;
   await page.screenshot({ path: file });
   await page.keyboard.press("Escape");
+  const discard = page.locator("dialog[open] .btn-danger"); // asked when a field was edited
+  if (await discard.count()) await discard.click();
   info.closesWithEscape = !(await dialog.isVisible().catch(() => false));
   info.opened = true;
   return info;
@@ -207,7 +208,7 @@ const lines = report.map((r) => {
     if (m.oversizedCheckboxes) issues.push(`${m.oversizedCheckboxes} oversized checkboxes`);
     if (m.initialFocusOnInput) issues.push("modal focuses an input on open");
     if (m.innerOverflow || m.typeOverflows?.length) issues.push(`modal inner horizontal overflow ${m.innerOverflow}px ${m.typeOverflows?.join(", ") || ""}`);
-    if (m.typesStacked === false) issues.push("phone transaction types are not stacked");
+    if (m.typeControl === false) issues.push("wrong transaction type control for this width");
     if (!m.closesWithEscape) issues.push("modal ignores Escape");
   }
   return `${r.page.padEnd(10)} ${String(r.width).padStart(4)} ${r.theme.padEnd(7)} ${issues.join(" | ") || "ok"}`;

@@ -24,7 +24,7 @@ function StatusChip({ status }: { status: string }) {
 }
 
 function plTone(value?: number | null) {
-  return value == null ? "dim" : value < 0 ? "neg" : "pos";
+  return !value ? "dim" : value < 0 ? "neg" : "pos";
 }
 
 export function Holdings() {
@@ -198,7 +198,7 @@ export function Holdings() {
                 <button className="hc-h" type="button" aria-expanded={open} onClick={() => toggle(row.id)}>
                   <span className="tk">{row.symbol.slice(0, 4)}</span>
                   <span className="hold-n"><b className="mono">{row.provider_symbol || row.symbol}</b><span className="muted ell">{row.account_name} · {children.length > 1 ? `${children.length} platforms` : row.platform_name || children[0]?.platform_name || "–"}</span></span>
-                  <span className="hc-r"><b className="num money">{money(row.market_value ?? row.book_value, row.currency)}</b>{row.unrealized_pl_pct != null ? <span className={`chip chip-${row.unrealized_pl_pct < 0 ? "neg" : "pos"}`}>{pct(row.unrealized_pl_pct)}</span> : <StatusChip status={row.price_status} />}</span>
+                  <span className="hc-r"><b className="num money">{money(row.market_value ?? row.book_value, row.currency)}</b>{row.price_status === "cash" ? null : row.unrealized_pl_pct != null ? <span className={`chip chip-${!row.unrealized_pl_pct ? "n" : row.unrealized_pl_pct < 0 ? "neg" : "pos"}`}>{pct(row.unrealized_pl_pct)}</span> : <StatusChip status={row.price_status} />}</span>
                   <Icon name="chevron" size={16} className="chev" />
                 </button>
                 {open && (

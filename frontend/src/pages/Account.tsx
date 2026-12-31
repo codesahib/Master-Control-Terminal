@@ -45,6 +45,8 @@ export function Account({ name }: { name: string }) {
   const room = roomQ.data?.find((row) => row.account === name);
   const used = room && room.total_room > 0 ? Math.min(100, (room.used / room.total_room) * 100) : 0;
   const reset = <T,>(setter: (value: T) => void) => (value: T) => { setter(value); setPage(1); };
+  const emptyHoldings = holdingsQ.loading ? "Loading holdings…" : `No holdings for ${name}${holdingsPlatform ? ` on ${holdingsPlatform}` : ""} in ${yearLabel(year)}.`;
+  const toggle = (id: string) => setExpanded((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
   const error = contributionsQ.error || activityQ.error || holdingsQ.error;
 
   return (
@@ -112,8 +114,8 @@ export function Account({ name }: { name: string }) {
             <Icon name="chevron" size={16} />
           </label>
         </div>
-        <div className="tbl-wrap">
-          <table className="tbl tbl-sticky compact tbl-cards derived-table">
+        <div className="htable tbl-wrap">
+          <table className="tbl tbl-sticky compact">
             <thead>
               <tr><th>Symbol</th><th className="r">Quantity</th><th className="r">Avg cost</th><th className="r">Book value</th><th>Category</th><th>As of</th><th><span className="sr-only">Expand</span></th></tr>
             </thead>
@@ -125,23 +127,23 @@ export function Account({ name }: { name: string }) {
                 return (
                   <Fragment key={holding.id}>
                     <tr>
-                      <td data-label="Symbol"><div><b className="mono">{holding.symbol}</b><div className="muted">{canExpand ? `${children.length} platforms` : holding.platform_name || children[0]?.platform_name || "–"}</div></div></td>
-                      <td data-label="Quantity" className="r num">{quantity(holding.quantity)}</td>
-                      <td data-label="Avg cost" className="r num">{holding.average_price ? money(holding.average_price, holding.currency, 4) : "–"}</td>
-                      <td data-label="Book value" className="r num money">{money(holding.book_value, holding.currency)}</td>
-                      <td data-label="Category">{holding.precise_category || holding.broad_category || "–"}</td>
-                      <td data-label="As of" className="nowrap">{shortDate(holding.as_of_date)}</td>
-                      <td className={canExpand ? "" : "no-mobile-action"} data-label="Platforms">{canExpand && <button className={`exp${open ? " open" : ""}`} type="button" aria-expanded={open} aria-label={open ? "Hide platforms" : "Show platforms"} onClick={() => setExpanded((current) => (open ? current.filter((id) => id !== holding.id) : [...current, holding.id]))}><Icon name="chevron" size={16} /></button>}</td>
+                      <td><div><b className="mono">{holding.symbol}</b><div className="muted">{canExpand ? `${children.length} platforms` : holding.platform_name || children[0]?.platform_name || "–"}</div></div></td>
+                      <td className="r num">{quantity(holding.quantity)}</td>
+                      <td className="r num">{holding.average_price ? money(holding.average_price, holding.currency, 4) : "–"}</td>
+                      <td className="r num money">{money(holding.book_value, holding.currency)}</td>
+                      <td>{holding.precise_category || holding.broad_category || "–"}</td>
+                      <td className="nowrap">{shortDate(holding.as_of_date)}</td>
+                      <td>{canExpand && <button className={`exp${open ? " open" : ""}`} type="button" aria-expanded={open} aria-label={open ? "Hide platforms" : "Show platforms"} onClick={() => toggle(holding.id)}><Icon name="chevron" size={16} /></button>}</td>
                     </tr>
                     {open && children.map((child) => (
                       <tr className="kid" key={child.id}>
-                        <td data-label="Platform"><span className="kid-n">{child.platform_name || "–"}</span></td>
-                        <td data-label="Quantity" className="r num">{quantity(child.quantity)}</td>
-                        <td data-label="Avg cost" className="r num">{child.average_price ? money(child.average_price, child.currency, 4) : "–"}</td>
-                        <td data-label="Book value" className="r num money">{money(child.book_value, child.currency)}</td>
-                        <td data-label="Category">{child.precise_category || child.broad_category || "–"}</td>
-                        <td data-label="As of" className="nowrap">{shortDate(child.as_of_date)}</td>
-                        <td className="no-mobile-action" />
+                        <td><span className="kid-n">{child.platform_name || "–"}</span></td>
+                        <td className="r num">{quantity(child.quantity)}</td>
+                        <td className="r num">{child.average_price ? money(child.average_price, child.currency, 4) : "–"}</td>
+                        <td className="r num money">{money(child.book_value, child.currency)}</td>
+                        <td>{child.precise_category || child.broad_category || "–"}</td>
+                        <td className="nowrap">{shortDate(child.as_of_date)}</td>
+                        <td />
                       </tr>
                     ))}
                   </Fragment>
@@ -149,12 +151,48 @@ export function Account({ name }: { name: string }) {
               })}
               {!holdingsQ.error && holdings.length === 0 && (
                 <tr className="empty-row"><td colSpan={7} className="empty">
-                  {holdingsQ.loading ? "Loading holdings…" : `No holdings for ${name}${holdingsPlatform ? ` on ${holdingsPlatform}` : ""} in ${yearLabel(year)}.`}
+                  {emptyHoldings}
                 </td></tr>
               )}
             </tbody>
           </table>
         </div>
+        <ul className="hcards" aria-label="Derived holdings">
+          {holdings.map((holding) => {
+            const children = holding.children || [];
+            const open = expanded.includes(holding.id);
+            return (
+              <li className={`hc${open ? " open" : ""}`} key={holding.id}>
+                <button className="hc-h" type="button" aria-expanded={open} onClick={() => toggle(holding.id)}>
+                  <span className="tk">{holding.symbol.slice(0, 4)}</span>
+                  <span className="hold-n"><b className="mono">{holding.symbol}</b><span className="muted ell">{children.length > 1 ? `${children.length} platforms` : holding.platform_name || children[0]?.platform_name || "–"}</span></span>
+                  <span className="hc-r"><b className="num money">{money(holding.book_value, holding.currency)}</b>{holding.quantity != null && <span className="muted num money">{quantity(holding.quantity)} units</span>}</span>
+                  <Icon name="chevron" size={16} className="chev" />
+                </button>
+                {open && (
+                  <div className="hc-d">
+                    <dl className="det">
+                      <div><dt>Avg cost</dt><dd className="num money">{holding.average_price ? money(holding.average_price, holding.currency, 4) : "–"}</dd></div>
+                      <div><dt>Category</dt><dd>{holding.precise_category || holding.broad_category || "–"}</dd></div>
+                      <div><dt>As of</dt><dd>{shortDate(holding.as_of_date)}</dd></div>
+                    </dl>
+                    {children.length > 1 && (
+                      <ul className="plat-list">
+                        {children.map((child) => (
+                          <li key={child.id}>
+                            <span><b>{child.platform_name || "–"}</b> {child.quantity != null && <span className="muted money">{quantity(child.quantity)} units</span>}</span>
+                            <span className="num money">{money(child.book_value, child.currency)}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+          {!holdingsQ.error && holdings.length === 0 && <li className="empty">{emptyHoldings}</li>}
+        </ul>
       </section>
     </div>
   );

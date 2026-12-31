@@ -19,6 +19,9 @@ interface Props {
   platforms?: string[];
 }
 
+// Opening investments have no units or fees, and are usually not listed.
+const OPENING_FIELDS = { quantity: "", fees: "0", source_amount: "0", is_custom_symbol: true };
+
 const AMOUNT_LABELS: Partial<Record<AccountTransactionType, string>> = {
   investment_buy: "Total cost",
   opening_position: "Original deposits",
@@ -60,6 +63,7 @@ export function AccountTransactionModal({
     fees: String(transaction?.fees ?? 0),
     fee_currency: transaction?.fee_currency || transaction?.currency || "CAD",
     notes: transaction?.notes || "",
+    ...(!transaction && defaultTransactionType === "opening_position" ? OPENING_FIELDS : {}),
   });
   const platformChoices = transaction?.platform_name && !platforms.includes(transaction.platform_name) ? [transaction.platform_name, ...platforms] : platforms;
   const [error, setError] = useState("");
@@ -109,6 +113,13 @@ export function AccountTransactionModal({
       .then((response) => setContributions(response.data))
       .catch(() => setContributions([]));
   }, [form.account_name, requiresFunding, transaction?.id]);
+
+  function changeType(value: AccountTransactionType) {
+    setTransactionType(value);
+    setFundingCashSources([]);
+    if (value === "opening_position") set({ ...OPENING_FIELDS, source_currency: form.currency });
+    else if (isOpening) set({ source_amount: "" });
+  }
 
   async function selectSymbol(candidate: SymbolSearchResult) {
     const selection = ++symbolSelection.current;
@@ -269,7 +280,7 @@ export function AccountTransactionModal({
   return (
     <Dialog
       title={transaction ? "Edit transaction" : "New transaction"}
-      subtitle="Pick a type. The form only shows the fields that type needs."
+      subtitle={<span className="hide-phone">Pick a type. The form only shows the fields that type needs.</span>}
       size="lg"
       busy={isSaving}
       onClose={onClose}
@@ -286,14 +297,17 @@ export function AccountTransactionModal({
       }
     >
       <form id={formId} className="form" onSubmit={submit}>
+        {/* Phones get a select in place of the nine tiles, so the first field is on screen. */}
+        <div className="f type-select">
+          <label className="fl" htmlFor="tx-type">Type</label>
+          {/* The input event stops here: a changed type alone needs no "Discard?" question. */}
+          <select id="tx-type" className="inp" value={transactionType} onInput={(event) => event.stopPropagation()} onChange={(event) => changeType(event.target.value as AccountTransactionType)}>
+            {accountTransactionOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+          </select>
+        </div>
         <div className="types" role="radiogroup" aria-label="Transaction type">
           {accountTransactionOptions.map((option) => (
-            <button key={option.value} type="button" role="radio" aria-checked={transactionType === option.value} className={`type${transactionType === option.value ? " on" : ""}`} onClick={() => {
-              setTransactionType(option.value);
-              setFundingCashSources([]);
-              if (option.value === "opening_position") set({ quantity: "", fees: "0", source_amount: "0", source_currency: form.currency, is_custom_symbol: true });
-              else if (isOpening) set({ source_amount: "" });
-            }}>
+            <button key={option.value} type="button" role="radio" aria-checked={transactionType === option.value} className={`type${transactionType === option.value ? " on" : ""}`} onClick={() => changeType(option.value)}>
               <Icon name={option.value} />
               {option.label}
             </button>
@@ -372,7 +386,7 @@ export function AccountTransactionModal({
             <>
               {requiresSymbol && !isOpening && (
                 <Field label={isAdjustment ? "Units to add (negative removes)" : "Quantity"} htmlFor="tx-qty" span={isAdjustment ? 6 : 2}>
-                  <input id="tx-qty" className="inp num" type="number" inputMode="decimal" step="0.000001" min={isAdjustment ? undefined : "0"} value={form.quantity} onChange={(event) => set({ quantity: event.target.value })} />
+                  <input id="tx-qty" className="inp num" type="number" inputMode={isAdjustment ? "text" : "decimal"} step="0.000001" min={isAdjustment ? undefined : "0"} value={form.quantity} onChange={(event) => set({ quantity: event.target.value })} />
                 </Field>
               )}
               {!isAdjustment && (

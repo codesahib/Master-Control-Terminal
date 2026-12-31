@@ -29,6 +29,7 @@
   --c6: #2cc4c4;
   --c7: #8b98a5;
   --c8: #e879f9;
+  --tint-ink: 100%; /* share of the tint colour in text on a tinted background */
   --grid: rgba(255, 255, 255, 0.06);
   --shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
   --backdrop: rgba(3, 5, 7, 0.66);
@@ -53,14 +54,14 @@
   --accent: #0a7f57;
   --on-accent: #ffffff;
   --accent-soft: rgba(10, 127, 87, 0.1);
-  --pos: #0a7f57;
-  --pos-soft: rgba(10, 127, 87, 0.1);
+  --pos: #097550;
+  --pos-soft: rgba(9, 117, 80, 0.1);
   --neg: #c93636;
   --neg-soft: rgba(201, 54, 54, 0.09);
-  --warn: #9a6312;
+  --warn: #8e5b11;
   --warn-soft: rgba(214, 154, 30, 0.15);
-  --info: #2f6fdb;
-  --info-soft: rgba(47, 111, 219, 0.1);
+  --info: #2962c1;
+  --info-soft: rgba(41, 98, 193, 0.1);
   --c1: #0a7f57;
   --c2: #2f6fdb;
   --c3: #7c5ce0;
@@ -69,6 +70,7 @@
   --c6: #138a8a;
   --c7: #8792a0;
   --c8: #b84fc9;
+  --tint-ink: 60%;
   --grid: rgba(13, 18, 22, 0.07);
   --shadow: 0 24px 64px rgba(15, 23, 32, 0.16);
   --backdrop: rgba(13, 18, 22, 0.45);
@@ -283,7 +285,7 @@ kbd {
 }
 .btn-danger {
   background: var(--neg);
-  color: #fff;
+  color: var(--on-accent);
 }
 .btn-danger-g {
   background: transparent;
@@ -520,10 +522,9 @@ textarea.inp {
 .fill-c7 { background: var(--c7); }
 .fill-c8 { background: var(--c8); }
 .fill-neg { background: var(--neg); }
-.tint-c1 { background: color-mix(in srgb, var(--c1) 18%, transparent); color: var(--c1); }
-.tint-c2 { background: color-mix(in srgb, var(--c2) 18%, transparent); color: var(--c2); }
-.tint-c3 { background: color-mix(in srgb, var(--c3) 18%, transparent); color: var(--c3); }
-.tint-c5 { background: color-mix(in srgb, var(--c5) 18%, transparent); color: var(--c5); }
+.tint-c1 { background: color-mix(in srgb, var(--c1) 18%, transparent); color: color-mix(in srgb, var(--c1) var(--tint-ink), var(--text)); }
+.tint-c2 { background: color-mix(in srgb, var(--c2) 18%, transparent); color: color-mix(in srgb, var(--c2) var(--tint-ink), var(--text)); }
+.tint-c3 { background: color-mix(in srgb, var(--c3) 18%, transparent); color: color-mix(in srgb, var(--c3) var(--tint-ink), var(--text)); }
 
 /* Shell */
 .loading-bar {
@@ -624,9 +625,9 @@ textarea.inp {
   font-size: 10px;
   font-weight: 700;
 }
-.av-rrsp { background: color-mix(in srgb, var(--c1) 18%, transparent); color: var(--c1); }
-.av-tfsa { background: color-mix(in srgb, var(--c2) 18%, transparent); color: var(--c2); }
-.av-fhsa { background: color-mix(in srgb, var(--c3) 18%, transparent); color: var(--c3); }
+.av-rrsp { background: color-mix(in srgb, var(--c1) 18%, transparent); color: color-mix(in srgb, var(--c1) var(--tint-ink), var(--text)); }
+.av-tfsa { background: color-mix(in srgb, var(--c2) 18%, transparent); color: color-mix(in srgb, var(--c2) var(--tint-ink), var(--text)); }
+.av-fhsa { background: color-mix(in srgb, var(--c3) 18%, transparent); color: color-mix(in srgb, var(--c3) var(--tint-ink), var(--text)); }
 .side-foot {
   display: flex;
   flex-direction: column;
@@ -872,6 +873,7 @@ textarea.inp {
   margin-top: 10px;
 }
 .mover-periods button {
+  min-width: 36px;
   padding-inline: 10px;
 }
 
@@ -1118,15 +1120,15 @@ textarea.inp {
   align-items: flex-end;
 }
 .t-contribution,
-.t-dividend_interest { background: color-mix(in srgb, var(--c1) 18%, transparent); color: var(--c1); }
+.t-dividend_interest { background: color-mix(in srgb, var(--c1) 18%, transparent); color: color-mix(in srgb, var(--c1) var(--tint-ink), var(--text)); }
 .t-investment_buy,
 .t-opening_position,
-.t-dividend_reinvestment { background: color-mix(in srgb, var(--c2) 18%, transparent); color: var(--c2); }
-.t-investment_sell { background: color-mix(in srgb, var(--c4) 18%, transparent); color: var(--c4); }
+.t-dividend_reinvestment { background: color-mix(in srgb, var(--c2) 18%, transparent); color: color-mix(in srgb, var(--c2) var(--tint-ink), var(--text)); }
+.t-investment_sell { background: color-mix(in srgb, var(--c4) 18%, transparent); color: color-mix(in srgb, var(--c4) var(--tint-ink), var(--text)); }
 .t-transfer,
 .t-currency_exchange,
-.t-quantity_adjustment { background: color-mix(in srgb, var(--c3) 18%, transparent); color: var(--c3); }
-.t-withdrawal { background: color-mix(in srgb, var(--c5) 18%, transparent); color: var(--c5); }
+.t-quantity_adjustment { background: color-mix(in srgb, var(--c3) 18%, transparent); color: color-mix(in srgb, var(--c3) var(--tint-ink), var(--text)); }
+.t-withdrawal { background: color-mix(in srgb, var(--c5) 18%, transparent); color: color-mix(in srgb, var(--c5) var(--tint-ink), var(--text)); }
 .type-chip {
   display: inline-flex;
   align-items: center;
@@ -1461,6 +1463,8 @@ a.list-row:hover,
   grid-template-columns: minmax(0, 1fr) 320px;
 }
 .dlg-main {
+  /* positioned so sr-only labels stay inside the scroll box and cannot scroll the whole dialog */
+  position: relative;
   min-width: 0;
   min-height: 0;
   padding: 22px 24px 28px;
@@ -1484,6 +1488,12 @@ a.list-row:hover,
   padding: 14px 20px;
   border-top: 1px solid var(--border);
 }
+/* A form error stays in view above the footer, wherever the form is scrolled. */
+.dlg-main .form-error {
+  position: sticky;
+  bottom: 0;
+  background: color-mix(in srgb, var(--neg) 13%, var(--surface));
+}
 .confirm-msg {
   color: var(--text-2);
 }
@@ -1492,6 +1502,9 @@ a.list-row:hover,
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+.sheet-menu {
+  gap: 2px;
 }
 .sheet-filters .seg {
   display: flex;
@@ -1531,6 +1544,9 @@ a.list-row:hover,
   font-weight: 500;
   text-align: center;
   cursor: pointer;
+}
+.f.type-select {
+  display: none;
 }
 .type:hover {
   border-color: var(--border-strong);
@@ -2071,9 +2087,6 @@ a.list-row:hover,
   .tbl-cards td {
     display: block;
   }
-  .tbl-cards.tbl-sticky {
-    min-width: 0;
-  }
   .tbl-cards thead {
     display: none;
   }
@@ -2102,22 +2115,9 @@ a.list-row:hover,
     overflow-wrap: anywhere;
     min-width: 0;
   }
-  .tbl-cards td:first-child {
-    position: static;
-    box-shadow: none;
-  }
   .tbl-cards td > * {
     max-width: 100%;
     min-width: 0;
-  }
-  .tbl-cards td.no-mobile-action {
-    display: none;
-  }
-  .tbl-cards .kid-n {
-    padding-left: 0;
-  }
-  .tbl-cards .kid {
-    margin-left: 12px;
   }
   .tbl-cards .type-chip {
     height: auto;
@@ -2223,6 +2223,13 @@ a.list-row:hover,
     border: 0;
     border-radius: 0;
   }
+  /* Small dialogs are bottom sheets. A long one scrolls inside. */
+  .dlg-sm {
+    height: fit-content;
+    max-height: 92dvh;
+    margin: auto 0 0;
+    border-radius: 20px 20px 0 0;
+  }
   .dlg-main {
     padding: 18px 16px 24px;
   }
@@ -2244,15 +2251,10 @@ a.list-row:hover,
     grid-column: span 1;
   }
   .types {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 6px;
+    display: none;
   }
-  .type {
-    flex-direction: row;
-    justify-content: flex-start;
-    min-height: 44px;
-    padding: 8px 12px;
-    text-align: left;
+  .f.type-select {
+    display: flex;
   }
   .fund-amt,
   .fund-amt .grp {
@@ -2275,7 +2277,8 @@ a.list-row:hover,
   .hero-h .seg {
     width: 100%;
   }
-  .hero-h .seg button {
+  .hero-h .seg button,
+  .card-h > .seg button {
     flex: 1;
   }
   .card-h > .row,
